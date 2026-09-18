@@ -16,10 +16,13 @@ this adapter uses plain HTTP — no browser required. The verified contract:
 * AFP restriction: append ``&collections=afp`` (checked: creators become AFP
   staff and EXIF copyright reads "AFP or licensors").
 * Pagination: ``&page=N`` (60 unique results per page, no overlap).
-* Each card carries data-asset-id + itemProp microdata: caption, creator,
-  creditText, contentUrl/thumbnailUrl (612px unwatermarked JPEG on
-  media.gettyimages.com) and uploadDate (full ISO timestamp — used as the
-  novelty cursor).
+* Marcador de tarjeta (verificado 09-2026): cada tarjeta lleva
+  ``data-asset-id`` + ``data-cy="gallery-mosaic-asset"``. El marcador anterior,
+  ``data-testid="galleryMosaicAsset"``, se sigue aceptando por compatibilidad.
+  Dentro de la tarjeta va la microdata ``itemProp``: caption, creator,
+  creditText, contentUrl/thumbnailUrl (JPEG de 612px sin marca de agua en
+  media.gettyimages.com) y uploadDate (marca de tiempo ISO completa — es el
+  cursor de novedad).
 * Resolución (verificado 08-2026): el ``contentUrl`` del listado es de 612px y
   su firma ``c=`` va **atada a ese tamaño** — cambiar ``s=`` a mano devuelve
   400. Los comps grandes (1024 y 2048, con marca de agua) van firmados aparte y
@@ -48,8 +51,12 @@ DETAIL_BASE = "https://www.gettyimages.com/detail"
 # Tamaños de comp que publica la ficha, de mayor a menor preferencia.
 COMP_SIZES = ("2048x2048", "1024x1024")
 
-# Result cards: anchor by the asset id + testid marker, slice card-to-card.
-CARD_ANCHOR = re.compile(r'data-asset-id="(\d+)"\s+data-testid="galleryMosaicAsset"')
+# Result cards: anchor by the asset id + card marker, slice card-to-card.
+# Ambos marcadores: el actual (data-cy) y el anterior (data-testid). Entre el
+# id y el marcador puede haber otros atributos: no se exige que vayan pegados.
+CARD_ANCHOR = re.compile(
+    r'data-asset-id="(\d+)"[^>]*?\sdata-(?:cy="gallery-mosaic-asset"|testid="galleryMosaicAsset")'
+)
 
 _FIELDS = {
     "caption": re.compile(r'itemProp="caption" content="([^"]*)"'),

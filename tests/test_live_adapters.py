@@ -77,6 +77,103 @@ def test_strip_accents():
     assert _strip_accents("Emilio Morenatti") == "Emilio Morenatti"
 
 
+# Marcador de tarjeta en la página de resultados: el nuevo (09-2026) y el
+# viejo, que se sigue aceptando por si Getty vuelve atrás o sirve los dos.
+_MARCA_NUEVA = 'data-cy="gallery-mosaic-asset"'
+_MARCA_VIEJA = 'data-testid="galleryMosaicAsset"'
+
+
+def _tarjeta(marca: str, asset_id: str, pie: str, autor: str, credito: str, fecha: str) -> str:
+    """Recorte de una tarjeta real de Getty, con su microdata schema.org.
+
+    El `<meta itemProp="name">` del fotógrafo va pegado al `>` de su `<div>`,
+    como en la página real: el parseo cuenta con ello. El crédito va aparte del
+    fotógrafo para que las pruebas distingan un campo del otro.
+    """
+    foto = f"https://media.gettyimages.com/id/{asset_id}/es/foto/nice.jpg?s=612x612&amp;w=0&amp;k=20&amp;c=abc="
+    return (
+        f'<div class="OfgZcQQnPkUzuNHQ" data-slot="1" data-asset-id="{asset_id}" {marca}>'
+        '<article class="WqUsY1FbBRABFTWA"><div class="gallery-asset-schema" itemScope=""'
+        ' itemProp="image" itemType="http://schema.org/ImageObject">'
+        f'<div itemProp="creator" itemScope="" itemType="http://schema.org/Person">'
+        f'<meta itemProp="name" content="{autor}"/></div>'
+        f'<meta itemProp="acquireLicensePage" content="https://www.gettyimages.es/detail/foto/{asset_id}"/>'
+        f'<meta itemProp="caption" content="{pie}"/>'
+        f'<meta itemProp="contentUrl" content="{foto}"/>'
+        f'<meta itemProp="creditText" content="{credito}"/>'
+        f'<meta itemProp="thumbnailUrl" content="{foto}"/>'
+        f'<meta itemProp="uploadDate" content="{fecha}"/>'
+        "</div></article></div>"
+    )
+
+
+def test_getty_lee_las_tarjetas_de_la_maqueta_nueva():
+    """Avería de 09-2026: Getty cambió data-testid por data-cy.
+
+    Con el marcador viejo no se encontraba ni una tarjeta y la búsqueda moría
+    con «0 result cards». Esta prueba falla con el código anterior.
+    """
+    ad = GettyAdapter(_settings(), _settings().credentials_for("getty"), agency="getty")
+    page = (
+        "<html><body>"
+        + _tarjeta(_MARCA_NUEVA, "2295089627", "Kristian Blummenfelt of Norway competes on the run leg.",
+                   "Pablo Blazquez Dominguez", "AFP", "2026-09-13T19:22:44.396Z")
+        + _tarjeta(_MARCA_NUEVA, "2295089628", "El pelotón afronta la subida final.",
+                   "Oscar del Pozo", "AFP via Getty Images", "2026-09-14T08:01:02.000Z")
+        + "</body></html>"
+    )
+
+    assets = ad._parse_page(page, "photographer", "Pablo Blazquez Dominguez")
+
+    assert [a.external_id for a in assets] == ["2295089627", "2295089628"]
+    primera, segunda = assets
+    assert primera.caption == "Kristian Blummenfelt of Norway competes on the run leg."
+    assert primera.photographer == "Pablo Blazquez Dominguez"
+    assert primera.credit == "AFP"  # el crédito sale de creditText, no del fotógrafo
+    assert primera.captured_at is not None
+    assert (primera.captured_at.year, primera.captured_at.month, primera.captured_at.day) == (2026, 9, 13)
+    assert primera.preview_url == (
+        "https://media.gettyimages.com/id/2295089627/es/foto/nice.jpg?s=612x612&w=0&k=20&c=abc="
+    )
+    assert segunda.caption == "El pelotón afronta la subida final."
+    assert segunda.photographer == "Oscar del Pozo"
+    assert segunda.credit == "AFP via Getty Images"
+    assert segunda.preview_url.startswith("https://media.gettyimages.com/id/2295089628/")
+
+
+def test_getty_tolera_atributos_entre_el_id_y_el_marcador():
+    """Si Getty reordena los atributos de la tarjeta, no puede volver a haber cero."""
+    ad = GettyAdapter(_settings(), _settings().credentials_for("getty"), agency="getty")
+    tarjeta = _tarjeta(_MARCA_NUEVA, "2295089629", "Con atributos por medio.",
+                       "Susana Vera", "Reuters", "2026-09-15T11:30:00.000Z")
+    page = tarjeta.replace(_MARCA_NUEVA, f'data-portfolio-id="7" {_MARCA_NUEVA}')
+
+    assets = ad._parse_page(page, "text", "Madrid")
+
+    assert [a.external_id for a in assets] == ["2295089629"]
+    assert assets[0].credit == "Reuters"
+
+
+def test_getty_sigue_leyendo_la_maqueta_vieja():
+    """El marcador anterior se mantiene aceptado por compatibilidad."""
+    ad = GettyAdapter(_settings(), _settings().credentials_for("getty"), agency="getty")
+    page = _tarjeta(_MARCA_VIEJA, "2288794175", "Una foto de antes.", "Emilio Morenatti",
+                    "AP", "2026-07-01T10:00:00.000Z")
+
+    assets = ad._parse_page(page, "text", "Madrid")
+
+    assert [a.external_id for a in assets] == ["2288794175"]
+    asset = assets[0]
+    assert asset.caption == "Una foto de antes."
+    assert asset.photographer == "Emilio Morenatti"
+    assert asset.credit == "AP"
+    assert asset.captured_at is not None
+    assert (asset.captured_at.year, asset.captured_at.month, asset.captured_at.day) == (2026, 7, 1)
+    assert asset.preview_url == (
+        "https://media.gettyimages.com/id/2288794175/es/foto/nice.jpg?s=612x612&w=0&k=20&c=abc="
+    )
+
+
 # --- Reuters --------------------------------------------------------------
 # --- Getty: comp grande de la ficha ---------------------------------------
 # El listado solo trae el JPEG de 612px y su firma va atada a ese tamaño; los
