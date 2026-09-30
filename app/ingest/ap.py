@@ -108,7 +108,9 @@ class APAdapter(HttpAdapter):
                 },
             )
         except FetchError as exc:
-            raise HttpAdapterError(f"AP search failed: {exc}") from exc
+            raise HttpAdapterError(
+                f"AP search failed: {exc}", status=exc.status, retry_after=exc.retry_after
+            ) from exc
         try:
             return json.loads(body)
         except json.JSONDecodeError as exc:

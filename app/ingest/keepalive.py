@@ -46,6 +46,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import alerts
+from .._vendor.westalker import schedule
 from ..config import get_settings
 from .runner import _RUN_LOCK
 
@@ -134,13 +135,15 @@ def revisa_atraso(settings=None) -> bool:
         marca_senal(settings, motivo="referencia inicial")
         return False
 
+    ahora = datetime.now(timezone.utc)
     limite = timedelta(minutes=minutos * INTERVALOS_DE_GRACIA)
-    atraso = datetime.now(timezone.utc) - ultima
-    if atraso <= limite:
+    if not schedule.is_stale(
+        ultima, ahora, timedelta(minutes=minutos), grace_factor=INTERVALOS_DE_GRACIA
+    ):
         alerts.vigila(settings, CLAVE_VIGILANCIA, True, "", "")
         return False
 
-    horas = atraso.total_seconds() / 3600
+    horas = (ahora - ultima).total_seconds() / 3600
     log.error(
         "el keep-alive de Reuters no da señal desde %s (%.1f h, el límite son %s min)",
         ultima.isoformat(timespec="minutes"), horas, int(limite.total_seconds() // 60),

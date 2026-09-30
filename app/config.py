@@ -129,6 +129,11 @@ class Settings:
     data_dir: Path = field(default_factory=lambda: BASE_DIR / "data")
     db_url: str = "sqlite:///./data/app.db"
     default_cadence_minutes: int = 360
+    # Adelanto aleatorio (minutos) del refresco global: el trabajo se dispara
+    # hasta este margen ANTES del slot exacto (06:00, 18:00…), para que el
+    # tráfico no sea un metrónomo. Solo hacia antes: las fotos nunca llegan más
+    # tarde de lo que espera el dueño. 0 lo apaga. Ver app/scheduler.py.
+    refresh_jitter_minutes: int = 20
     # Refresco periódico de la sesión de Reuters para que no caduque. Cada ciclo
     # hace una búsqueda real, que es lo que renueva el token de auth0 (no solo la
     # cookie de datadome). Debe ir por DEBAJO de la vida del token (~24 h), así
@@ -234,6 +239,21 @@ def _write_first_run_config(path: Path) -> None:
         pass
 
 
+def _refresh_jitter_minutes(raw: object) -> int:
+    """Valida el adelanto aleatorio del refresco: entero, por defecto 20, >= 0."""
+    if raw is None:
+        return 20
+    try:
+        minutos = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"refresh_jitter_minutes no es un entero: {raw!r}") from exc
+    if minutos < 0:
+        raise ValueError(
+            f"refresh_jitter_minutes fuera de rango: {minutos}; admite >= 0"
+        )
+    return minutos
+
+
 def _env_override(agency: str, cred: AgencyCredentials) -> AgencyCredentials:
     """Allow REUTERS_USERNAME / REUTERS_PASSWORD style env overrides."""
     prefix = agency.upper()
@@ -289,6 +309,7 @@ def get_settings() -> Settings:
         data_dir=data_dir,
         db_url=raw.get("db_url", "sqlite:///./data/app.db"),
         default_cadence_minutes=int(raw.get("default_cadence_minutes", 360)),
+        refresh_jitter_minutes=_refresh_jitter_minutes(raw.get("refresh_jitter_minutes", 20)),
         reuters_keepalive_minutes=int(raw.get("reuters_keepalive_minutes", 60)),
         agencies=agencies,
         playwright=playwright,

@@ -13,13 +13,20 @@ navegador con un lock, así que los disparos solapados son seguros.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+import random
+from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
+from ._vendor.westalker import jitter
+from .config import get_settings
 from .database import session_scope
 from .ingest.runner import run_all_enabled, run_search
 from .models import AppSettings
+
+#: margen (segundos) por debajo del cual no se adelanta el disparo: pegado a
+#: ``now`` no aporta nada y complica la ventana de ``misfire_grace_time``.
+MARGEN_MINIMO_S = 60
 
 log = logging.getLogger("scheduler")
 
@@ -54,7 +61,13 @@ def shutdown() -> None:
 
 
 # --- refresco global -------------------------------------------------------
-def _run_all_job() -> None:
+def _run_all_body() -> None:
+    """El lote en sí: vigilancia del keep-alive y todas las búsquedas activas.
+
+    Separado de :func:`_run_all_job` a propósito: el «actualizar todas ahora»
+    (``run_all_now``) corre EL LOTE pero no toca la cadena de reprogramación,
+    que es cosa exclusiva del trabajo programado.
+    """
     # Aprovechando que este trabajo SÍ se está ejecutando, se comprueba que el
     # otro —el keep-alive— también. Va ANTES del lote, y no es un detalle de
     # estilo: cada búsqueda de Reuters que sale bien marca la señal del keep-alive
@@ -79,35 +92,123 @@ def _run_all_job() -> None:
         log.exception("refresh-all crashed")
 
 
-def reschedule() -> None:
-    """(Re)programa el job global de refresco leyendo AppSettings."""
+def _run_all_job() -> None:
+    """Trabajo programado: corre el lote y reprograma la cadena, pase lo que pase."""
+    try:
+        _run_all_body()
+    finally:
+        # El trigger es un disparo único: la cadena la mantiene solo este
+        # reprogramado, que va en el finally para que un lote que reviente
+        # tampoco deje el refresco sin futuro. ``tras_disparo=True`` salta el
+        # slot que acaba de sonar (el adelanto lo dejó dentro de la ventana).
+        try:
+            _program_next_refresh(tras_disparo=True)
+        except Exception:  # noqa: BLE001
+            log.exception("no se pudo reprogramar el refresco global")
+
+
+def _next_slot(now: datetime, anchor: datetime, interval: timedelta) -> datetime:
+    """Primer instante de la rejilla ``ancla + n·intervalo`` posterior a ``now``.
+
+    Función pura, con hora local naive como el resto del planificador.
+    """
+    if now < anchor:
+        return anchor
+    saltos = (now - anchor) // interval + 1
+    return anchor + saltos * interval
+
+
+def _refresh_schedule() -> tuple[timedelta, datetime, str]:
+    """(intervalo, ancla, resumen) del refresco global, leídos de AppSettings."""
     with session_scope() as session:
         cfg = session.get(AppSettings, 1)
         every = cfg.refresh_every if cfg else 12
         unit = cfg.refresh_unit if cfg else "hours"
         hh = cfg.refresh_start_hour if cfg else 6
         mm = cfg.refresh_start_minute if cfg else 0
+        resumen = cfg.refresh_summary() if cfg else "por defecto"
 
-    interval = {"days": max(1, every)} if unit == "days" else {"hours": max(1, every)}
-    sched = get_scheduler()
-    sched.add_job(
-        _run_all_job,
-        trigger="interval",
-        id=REFRESH_JOB_ID,
-        # Ancla en HH:MM (naive/local; el contenedor va en Europe/Madrid). Si la
-        # hora de hoy ya pasó, APScheduler proyecta el próximo disparo sobre la
-        # rejilla (ancla + n·intervalo) sin disparar en el momento de programar.
-        start_date=_anchor(hh, mm),
-        replace_existing=True,
-        **interval,
+    if unit == "days":
+        interval = timedelta(days=max(1, every))
+    else:
+        interval = timedelta(hours=max(1, every))
+    return interval, _anchor(hh, mm), resumen
+
+
+def _jitter_minutos(minutos: int, interval: timedelta) -> int:
+    """Acota el jitter a menos que el intervalo; si no, a su mitad, con aviso.
+
+    Un adelanto igual o mayor que la cadencia haría que el disparo de un slot
+    cayera dentro del tramo anterior: se acota a la mitad del intervalo.
+    """
+    if timedelta(minutes=minutos) < interval:
+        return minutos
+    acotado = int(interval.total_seconds() // 120)
+    log.warning(
+        "refresh_jitter_minutes (%s min) no es menor que el intervalo (%s); se acota a %s min",
+        minutos,
+        interval,
+        acotado,
     )
-    log.info("refresh-all reprogramado: %s", (cfg.refresh_summary() if cfg else "por defecto"))
+    return acotado
+
+
+def _program_next_refresh(
+    now: datetime | None = None, *, tras_disparo: bool = False, rand=random.random
+) -> None:
+    """Programa el próximo refresco global, en la rejilla menos el jitter.
+
+    El jitter solo adelanta el disparo (nunca lo retrasa): las fotos no tardan
+    más de lo que espera el dueño. Si el adelanto lo dejaría en el pasado o a
+    menos de un minuto de ``now``, se dispara en el slot exacto.
+
+    ``tras_disparo`` solo se activa al reprogramar desde el propio trabajo
+    (``_run_all_job``): si el disparo se adelantó, el slot que acaba de sonar
+    aún está en el futuro y hay que saltarlo. Desde ``reschedule()`` —arranque o
+    cambio de ajustes— NO se salta: un arranque a diez minutos de un slot no
+    puede perderlo.
+    """
+    ahora = now or datetime.now()
+    interval, anchor, resumen = _refresh_schedule()
+    minutos = _jitter_minutos(get_settings().refresh_jitter_minutes, interval)
+    slot = _next_slot(ahora, anchor, interval)
+    # Solo tras un disparo del propio job: dentro de la ventana de jitter antes
+    # del slot es que acabamos de sonar POR ese slot (el disparo se adelantó),
+    # así que el siguiente es el de después. Sin esto, el refresco se repetiría
+    # dos veces seguidas; con esto, un arranque a las 17:50 no pierde las 18:00.
+    if tras_disparo and slot - ahora <= timedelta(seconds=minutos * 60):
+        slot = _next_slot(slot, anchor, interval)
+
+    adelanto = timedelta(seconds=jitter.spread_gap(0, minutos * 60, rand))
+    run_date = slot - adelanto
+    if run_date - ahora < timedelta(seconds=MARGEN_MINIMO_S):
+        run_date = slot
+
+    get_scheduler().add_job(
+        _run_all_job,
+        trigger="date",
+        run_date=run_date,
+        id=REFRESH_JOB_ID,
+        replace_existing=True,
+        misfire_grace_time=300,
+    )
+    log.info("refresh-all programado para %s (%s)", run_date, resumen)
+
+
+def reschedule() -> None:
+    """(Re)programa el job global de refresco leyendo AppSettings."""
+    _program_next_refresh()
+
+
+#: Ancla FIJA de la rejilla del refresco: la misma fecha todo el año, para que
+#: una cadencia que no divide 24 h (p. ej. 7 h) no reinicie la rejilla a
+#: medianoche. Hora local naive, como el resto del planificador.
+ANCLA_FIJA = datetime(2026, 1, 1)
 
 
 def _anchor(hour: int, minute: int) -> datetime:
-    now = datetime.now()
-    return now.replace(
-        hour=max(0, min(23, hour)), minute=max(0, min(59, minute)), second=0, microsecond=0
+    return ANCLA_FIJA.replace(
+        hour=max(0, min(23, hour)), minute=max(0, min(59, minute))
     )
 
 
@@ -180,10 +281,15 @@ def reuters_login_now(fase: str = "start") -> None:
 
 
 def run_all_now() -> None:
-    """Refresca TODAS las búsquedas activas al instante (desde Ajustes)."""
+    """Refresca TODAS las búsquedas activas al instante (desde Ajustes).
+
+    Corre solo el cuerpo del lote: NO reprograma la cadena. La cadena es cosa
+    del trabajo programado (``_run_all_job``); un refresco manual no puede
+    mover el próximo slot.
+    """
     sched = get_scheduler()
     sched.add_job(
-        _run_all_job,
+        _run_all_body,
         trigger="date",
         run_date=datetime.now(timezone.utc),
         id="refresh-all-now",

@@ -20,6 +20,13 @@ db_url: sqlite:///./data/app.db
 # (todas a la vez) y se configura desde el panel → ajustes.
 default_cadence_minutes: 360
 
+# Adelanto aleatorio (minutos) del refresco global. Este dispara en la rejilla
+# exacta de «hora de inicio + n·cadencia» (06:00, 18:00…); con este margen se
+# adelanta al azar hasta N minutos, para no golpear siempre a la misma hora. Solo
+# hacia antes: las fotos nunca llegan más tarde de lo esperado. 0 lo apaga. Debe
+# ser menor que la cadencia; si no, se acota a la mitad con un aviso en el log.
+refresh_jitter_minutes: 20
+
 # Refresco periódico de la sesión de Reuters para que no caduque. Cada ciclo hace
 # una búsqueda real: eso renueva el token (no solo la cookie de datadome) y es lo
 # que hace que la sesión dure y no haya que re-loguear a mano tan seguido. Debe ir

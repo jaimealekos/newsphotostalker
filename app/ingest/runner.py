@@ -26,10 +26,13 @@ from dateutil.relativedelta import relativedelta
 from sqlalchemy import select
 
 from .. import alerts, storage
+from .._vendor.westalker import classify, retry
+from .._vendor.westalker.classify import Outcome
 from ..config import get_settings
 from ..database import session_scope
 from ..models import RETENTION_TIME, Asset, RunLog, Search, utcnow
 from ..retention import purge_search
+from . import agency_backoff
 from .factory import get_adapter
 
 log = logging.getLogger("runner")
@@ -64,6 +67,10 @@ NO_REINTENTABLES = (
     "necesita credenciales",
     "no hay sesión",
 )
+
+#: Agencias que van por HTTP (sistema curl) y pasan por la escalera de retroceso
+#: ante 429/403. Reuters usa navegador con sesión y NO se toca.
+HTTP_AGENCIES = {"ap", "getty", "afp"}
 
 # Centinela: "usa el cursor de novedades de la búsqueda" (por defecto). El
 # backfill pasa un `since` explícito (la fecha límite de retención, o None).
@@ -138,19 +145,20 @@ def con_reintento(trabajo, etiqueta: str = ""):
 
     Si el segundo intento también falla, la excepción sube tal cual: el aviso y
     la ejecución fallida salen igual que antes. Lo único que se filtra es el
-    ruido de un tropiezo aislado.
+    ruido de un tropiezo aislado. La espera y la decisión de reintentar viven en
+    la librería común ``westalker``; aquí solo se dice qué fallos merecen otra
+    oportunidad. El ``sleep`` es una lambda para que el ``monkeypatch`` de las
+    pruebas siga viéndose.
     """
-    for intento in range(1, INTENTOS + 1):
-        try:
-            return trabajo()
-        except Exception as exc:  # noqa: BLE001 - se relanza abajo si toca
-            if intento >= INTENTOS or not _merece_reintento(exc):
-                raise
-            log.warning(
-                "%s falló (%s); reintento en %s s", etiqueta or "la ingesta", exc,
-                ESPERA_REINTENTO_S,
-            )
-            time.sleep(ESPERA_REINTENTO_S)
+    return retry.retry_call(
+        trabajo,
+        retry.RetryPolicy(INTENTOS, ESPERA_REINTENTO_S, factor=1),
+        is_retryable=_merece_reintento,
+        sleep=lambda espera: time.sleep(espera),
+        on_retry=lambda _intento, exc, espera: log.warning(
+            "%s falló (%s); reintento en %s s", etiqueta or "la ingesta", exc, int(espera)
+        ),
+    )
 
 
 def _merece_reintento(exc: Exception) -> bool:
@@ -158,14 +166,55 @@ def _merece_reintento(exc: Exception) -> bool:
 
     Casi todos sí: son tiempos de espera agotados y páginas que no llegaron a
     pintar. Primero se le pregunta a la propia excepción (``reintentable``,
-    p. ej. :class:`~.live_base.SinSesionError` dice que no); el cotejo por
-    texto de :data:`NO_REINTENTABLES` queda como red para los errores que no
-    llevan esa marca.
+    p. ej. :class:`~.live_base.SinSesionError` dice que no). Un 429 o un 403
+    —rate limit o muro— tampoco: insistir empeora la cosa y la escalera de
+    retroceso por agencia es quien manda. El cotejo por texto de
+    :data:`NO_REINTENTABLES` queda como red para los errores que no llevan
+    marca.
     """
     if getattr(exc, "reintentable", True) is False:
         return False
+    status = getattr(exc, "status", None)
+    if isinstance(status, int) and classify.classify_status(status) in (
+        Outcome.RATE_LIMITED,
+        Outcome.BLOCKED,
+    ):
+        return False
     texto = str(exc).lower()
     return not any(marca.lower() in texto for marca in NO_REINTENTABLES)
+
+
+def _ahora_utc() -> datetime:
+    """Reloj de las decisiones de retroceso: UTC con zona, como el estado."""
+    return datetime.now(timezone.utc)
+
+
+def _hora_local(momento: datetime) -> str:
+    return momento.astimezone().strftime("%H:%M")
+
+
+def _mensaje_retroceso(agency: str, hasta: datetime, status: int | None = None) -> str:
+    """RunLog de una agencia en retroceso; el código solo se conoce al bloquear."""
+    base = f"{agency} en retroceso hasta {_hora_local(hasta)} (hora local)"
+    return f"{base} tras un {status}" if status is not None else base
+
+
+def _es_bloqueo(exc: Exception) -> bool:
+    """¿El error es un 429/403? Entonces la escalera de esa agencia manda."""
+    status = getattr(exc, "status", None)
+    if not isinstance(status, int):
+        return False
+    return classify.classify_status(status) in (Outcome.RATE_LIMITED, Outcome.BLOCKED)
+
+
+def _registra_si_bloqueo(agency: str, exc: Exception) -> datetime | None:
+    """Si el error es un 429/403, anota el bloqueo y devuelve hasta cuándo."""
+    if not _es_bloqueo(exc):
+        return None
+    estado = agency_backoff.register_block(
+        agency, _ahora_utc(), getattr(exc, "retry_after", None)
+    )
+    return estado.blocked_until
 
 
 def _run_search_locked(search_id: int, limit: int, since, page_cap, avisa: bool = True) -> RunResult:
@@ -191,6 +240,10 @@ def _run_search_locked(search_id: int, limit: int, since, page_cap, avisa: bool 
     since_for_search = cursor if since is _USE_CURSOR else since
     result = RunResult(search_id=search_id, status="ok")
     new_cursor = cursor
+    es_http = agency in HTTP_AGENCIES
+    bloqueada_hasta = (
+        agency_backoff.blocked_until(agency, _ahora_utc()) if es_http else None
+    )
 
     def _una_pasada() -> None:
         """Un intento completo: abre el adaptador, busca y guarda lo nuevo."""
@@ -219,13 +272,36 @@ def _run_search_locked(search_id: int, limit: int, since, page_cap, avisa: bool 
                         new_cursor = cap
                 except Exception as exc:  # noqa: BLE001
                     result.errors.append(f"{raw.external_id}: {exc}")
+                    if es_http and _es_bloqueo(exc):
+                        # Un 429/403 al bajar una ficha es el muro de la agencia:
+                        # seguir con las demás es insistir. Se corta el resto de
+                        # descargas y sube para que el runner anote el retroceso
+                        # UNA sola vez y no cuente la búsqueda como buena.
+                        raise
 
-    try:
-        con_reintento(_una_pasada, f"{agency}/{query}")
-    except Exception as exc:  # noqa: BLE001
+            # La escalera vuelve a cero solo si la búsqueda ENTERA fue bien,
+            # descargas incluidas: un bloqueo a mitad no es un éxito.
+            if es_http:
+                agency_backoff.register_success(agency)
+
+    if bloqueada_hasta is not None:
+        # La agencia está en retroceso por un bloqueo anterior: ni se abre el
+        # adaptador. Es lo que evita seguir golpeando un 429 en cada búsqueda.
         result.status = "error"
-        result.message = f"{type(exc).__name__}: {exc}"
-        result.errors.append(traceback.format_exc(limit=3))
+        result.message = _mensaje_retroceso(agency, bloqueada_hasta)
+    else:
+        try:
+            con_reintento(_una_pasada, f"{agency}/{query}")
+        except Exception as exc:  # noqa: BLE001
+            result.status = "error"
+            result.message = f"{type(exc).__name__}: {exc}"
+            result.errors.append(traceback.format_exc(limit=3))
+            if es_http:
+                bloqueada_hasta = _registra_si_bloqueo(agency, exc)
+                if bloqueada_hasta is not None:
+                    result.message = _mensaje_retroceso(
+                        agency, bloqueada_hasta, getattr(exc, "status", None)
+                    )
 
     # Persist run outcome + retention purge.
     with session_scope() as session:

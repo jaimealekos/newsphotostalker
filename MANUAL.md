@@ -183,6 +183,30 @@ El refresco es **global**: todas las búsquedas activas se ejecutan **juntas**. 
 Cada ejecución solo baja las **novedades** (lo más nuevo desde la última vez), así
 que es rápida. El primer llenado de una búsqueda se hace con «rellenar histórico».
 
+El disparo no cae siempre en la hora en punto: se **adelanta al azar** hasta
+`refresh_jitter_minutes` minutos (20 por defecto; 0 lo apaga, en la
+configuración). Solo hacia antes —así las fotos nunca llegan más tarde de lo
+esperado— y basta para que el tráfico no sea un metrónomo. Si pusieras un
+adelanto igual o mayor que la cadencia, se acota a la mitad y te avisa en el
+registro. El «actualizar todas ahora» no mueve la cadena: el próximo disparo
+programado sigue donde estaba.
+
+## Cuando una agencia te frena
+
+Si AP, Getty o AFP contestan **429** (demasiadas peticiones) o **403** (muro
+anti-bots), insistir a los 15 segundos solo empeora las cosas. El programa
+apunta el bloqueo y deja esa agencia **en retroceso**: de 30 minutos a 24 horas,
+subiendo un escalón con cada bloqueo y volviendo a cero en cuanto una búsqueda
+de esa agencia vuelve a ir bien. Mientras dure, el resto del lote se la salta sin
+tocar la red. Si el bloqueo aparece a mitad de bajar las fotos, se corta el resto
+de descargas de ese lote. Las pausas entre páginas y fichas llevan además un
+pequeño extra aleatorio: el tráfico deja de ser un metrónomo.
+
+Y la **User-Agent de Chrome** se mantiene al día sola: consulta la API oficial de
+versiones de Google como mucho una vez por semana (caché) y, sin red, estima la
+versión por calendario, siempre por detrás de la real para no delatarse. Si no
+hay red, no lo reintenta a cada descarga: recuerda el estimado durante una hora.
+
 ## Rellenar histórico
 
 La retención dice cuánto se **conserva**, no cuánto se **descarga**. Para llenar una

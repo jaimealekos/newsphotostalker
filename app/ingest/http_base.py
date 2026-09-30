@@ -11,12 +11,28 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from .._vendor.westalker import jitter
 from .base import BaseAdapter, DownloadedFiles, RawAsset
 from .fetcher import FetchError, fetch, fetch_text
 
 
 class HttpAdapterError(RuntimeError):
-    pass
+    """Fallo de un adaptador HTTP, con el código y el `Retry-After` si los hubo.
+
+    El runner los necesita para decidir el retroceso por agencia: un 429/403 no
+    se reintenta y arranca la escalera.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        retry_after: str | None = None,
+    ) -> None:
+        self.status = status
+        self.retry_after = retry_after
+        super().__init__(message)
 
 
 class HttpAdapter(BaseAdapter):
@@ -24,6 +40,8 @@ class HttpAdapter(BaseAdapter):
 
     #: seconds to sleep between consecutive page fetches (politeness)
     PAGE_DELAY = 1.5
+    #: extra random seconds on top of ``PAGE_DELAY`` so the pause is not exact
+    PAGE_SPREAD = 1.0
 
     def open(self) -> None:  # nothing to acquire
         pass
@@ -35,10 +53,12 @@ class HttpAdapter(BaseAdapter):
         try:
             return fetch_text(url)
         except FetchError as exc:
-            raise HttpAdapterError(f"{self.agency}: {exc}") from exc
+            raise HttpAdapterError(
+                f"{self.agency}: {exc}", status=exc.status, retry_after=exc.retry_after
+            ) from exc
 
     def polite_pause(self) -> None:
-        time.sleep(self.PAGE_DELAY)
+        time.sleep(jitter.spread_gap(self.PAGE_DELAY, self.PAGE_SPREAD))
 
     # -- download ----------------------------------------------------------
     def download(self, asset: RawAsset, dest_dir) -> DownloadedFiles:
@@ -78,4 +98,6 @@ class HttpAdapter(BaseAdapter):
         try:
             return fetch(url)
         except FetchError as exc:
-            raise HttpAdapterError(f"{self.agency}: {exc}") from exc
+            raise HttpAdapterError(
+                f"{self.agency}: {exc}", status=exc.status, retry_after=exc.retry_after
+            ) from exc

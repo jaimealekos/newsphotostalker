@@ -42,6 +42,7 @@ from urllib.parse import quote_plus
 
 from dateutil import parser as dateparser
 
+from .._vendor.westalker import classify, jitter
 from .base import RawAsset
 from .http_base import HttpAdapter, HttpAdapterError
 
@@ -75,6 +76,8 @@ class GettyAdapter(HttpAdapter):
     MAX_PAGES = 3
     #: pausa entre fichas al bajar los comps grandes (una por foto nueva)
     DETAIL_DELAY = 0.5
+    #: extra aleatorio sobre ``DETAIL_DELAY``, para no ir con metrónomo
+    DETAIL_SPREAD = 0.5
 
     def __init__(self, settings, credentials, agency: str = "getty"):
         super().__init__(settings, credentials)
@@ -108,7 +111,12 @@ class GettyAdapter(HttpAdapter):
     def _has_results(self, kind: str, query: str) -> bool:
         try:
             return bool(self._parse_page(self.get_html(self.build_search_url(kind, query, 1)), kind, query))
-        except HttpAdapterError:
+        except HttpAdapterError as exc:
+            # Un 429/403 es el muro de la agencia, no un «esta consulta no da
+            # nada»: relanzarlo para que el runner anote el retroceso. Probar
+            # entonces la consulta sin acentos sería seguir golpeando el muro.
+            if _es_bloqueo(exc):
+                raise
             return False
 
     def _search(self, *, kind, query, since, limit):
@@ -174,10 +182,15 @@ class GettyAdapter(HttpAdapter):
         url = asset.detail_url or f"{DETAIL_BASE}/{asset.external_id}"
         try:
             page_html = self.get_html(url)
-        except HttpAdapterError:
+        except HttpAdapterError as exc:
+            # Mismo criterio que en la búsqueda: un bloqueo sube para que el
+            # runner pare el lote y anote el retroceso; un fallo suelto de la
+            # ficha cae al comp de 612 sin perder la foto.
+            if _es_bloqueo(exc):
+                raise
             return None
         finally:
-            time.sleep(self.DETAIL_DELAY)
+            time.sleep(jitter.spread_gap(self.DETAIL_DELAY, self.DETAIL_SPREAD))
         return _find_comp(page_html, asset.external_id)
 
     def _parse_card(self, asset_id: str, segment: str, kind: str, query: str) -> RawAsset | None:
@@ -236,6 +249,17 @@ def _find_comp(page_html: str, asset_id: str) -> str | None:
         if match:
             return match.group(0)
     return None
+
+
+def _es_bloqueo(exc: HttpAdapterError) -> bool:
+    """¿El error es un 429/403, es decir, el muro de la agencia?"""
+    status = getattr(exc, "status", None)
+    if not isinstance(status, int):
+        return False
+    return classify.classify_status(status) in (
+        classify.Outcome.RATE_LIMITED,
+        classify.Outcome.BLOCKED,
+    )
 
 
 def _strip_accents(text: str) -> str:

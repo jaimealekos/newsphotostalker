@@ -46,6 +46,14 @@ your disk with captions, bylines, credits and dates.
   searches in one chronological feed.
 - ⤓ **Backfill**: pull the archive backwards, as far as your retention allows.
 - 🗑️ **Retention** by time (months) or by disk space (MB), purged automatically.
+- 🕒 **A gentle schedule**: refreshes start up to `refresh_jitter_minutes`
+  minutes early at random, so the traffic is not a metronome — never later than
+  expected.
+- 🛡️ **Backs off when pushed back**: a 429 or 403 puts that agency in a cooldown
+  (30 min → 24 h), and the rest of the batch skips it without touching the
+  network.
+- 🤖 **A Chrome User-Agent that keeps itself current** (resolved from Google's
+  version API at most once a week, estimated offline).
 - 🖥️ Runs on **Windows, macOS and Linux**. Nothing to install.
 
 ---

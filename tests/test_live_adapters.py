@@ -8,9 +8,14 @@ from __future__ import annotations
 
 from datetime import timezone
 
+import pytest
+
 from app.config import get_settings
+from app.ingest import getty as getty_mod
 from app.ingest.ap import APAdapter, _safe_date
+from app.ingest.base import RawAsset
 from app.ingest.getty import GettyAdapter, _find_comp, _strip_accents
+from app.ingest.http_base import HttpAdapterError
 from app.ingest.reuters import _parse_reuters_date
 
 
@@ -75,6 +80,43 @@ def test_afp_restricts_to_afp_collection():
 def test_strip_accents():
     assert _strip_accents("Óscar del Pozo") == "Oscar del Pozo"
     assert _strip_accents("Emilio Morenatti") == "Emilio Morenatti"
+
+
+def test_getty_has_results_relanza_el_bloqueo(monkeypatch):
+    """Un 429/403 al probar la consulta es el muro, no «no hay resultados»:
+    relanzarlo en vez de probar la variante sin acentos (seguir golpeando)."""
+    ad = GettyAdapter(_settings(), _settings().credentials_for("getty"), agency="getty")
+
+    def _revienta(url):
+        raise HttpAdapterError("muro", status=403)
+
+    monkeypatch.setattr(ad, "get_html", _revienta)
+    with pytest.raises(HttpAdapterError):
+        ad._has_results("photographer", "Óscar del Pozo")
+
+
+def test_getty_has_results_tolera_un_fallo_no_bloqueante(monkeypatch):
+    ad = GettyAdapter(_settings(), _settings().credentials_for("getty"), agency="getty")
+
+    def _revienta(url):
+        raise HttpAdapterError("sin respuesta", status=0)
+
+    monkeypatch.setattr(ad, "get_html", _revienta)
+    assert ad._has_results("photographer", "Oscar del Pozo") is False
+
+
+def test_getty_comp_url_relanza_el_bloqueo(monkeypatch):
+    ad = GettyAdapter(_settings(), _settings().credentials_for("getty"), agency="getty")
+
+    def _revienta(url):
+        raise HttpAdapterError("rate", status=429)
+
+    monkeypatch.setattr(ad, "get_html", _revienta)
+    monkeypatch.setattr(getty_mod.time, "sleep", lambda _s: None)
+    asset = RawAsset(external_id="1", agency="getty", detail_url="https://x/detail/1")
+
+    with pytest.raises(HttpAdapterError):
+        ad._comp_url(asset)
 
 
 # Marcador de tarjeta en la página de resultados: el nuevo (09-2026) y el
