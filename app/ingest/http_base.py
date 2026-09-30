@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from .._vendor.westalker import jitter
+from .._vendor.webstalker import jitter
 from .base import BaseAdapter, DownloadedFiles, RawAsset
 from .fetcher import FetchError, fetch, fetch_text
 

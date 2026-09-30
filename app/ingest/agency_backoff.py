@@ -17,7 +17,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from .._vendor.westalker import backoff, classify
+from .._vendor.webstalker import backoff, classify
 from ..config import get_settings
 
 log = logging.getLogger("agency_backoff")

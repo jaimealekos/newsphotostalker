@@ -21,7 +21,7 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .._vendor.westalker import classify, headers as ua
+from .._vendor.webstalker import classify, headers as ua
 from ..config import get_settings
 
 log = logging.getLogger("fetcher")

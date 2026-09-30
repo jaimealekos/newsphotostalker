@@ -26,8 +26,8 @@ from dateutil.relativedelta import relativedelta
 from sqlalchemy import select
 
 from .. import alerts, storage
-from .._vendor.westalker import classify, retry
-from .._vendor.westalker.classify import Outcome
+from .._vendor.webstalker import classify, retry
+from .._vendor.webstalker.classify import Outcome
 from ..config import get_settings
 from ..database import session_scope
 from ..models import RETENTION_TIME, Asset, RunLog, Search, utcnow
@@ -146,7 +146,7 @@ def con_reintento(trabajo, etiqueta: str = ""):
     Si el segundo intento también falla, la excepción sube tal cual: el aviso y
     la ejecución fallida salen igual que antes. Lo único que se filtra es el
     ruido de un tropiezo aislado. La espera y la decisión de reintentar viven en
-    la librería común ``westalker``; aquí solo se dice qué fallos merecen otra
+    la librería común ``webstalker``; aquí solo se dice qué fallos merecen otra
     oportunidad. El ``sleep`` es una lambda para que el ``monkeypatch`` de las
     pruebas siga viéndose.
     """

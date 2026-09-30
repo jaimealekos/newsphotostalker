@@ -42,7 +42,7 @@ from urllib.parse import quote_plus
 
 from dateutil import parser as dateparser
 
-from .._vendor.westalker import classify, jitter
+from .._vendor.webstalker import classify, jitter
 from .base import RawAsset
 from .http_base import HttpAdapter, HttpAdapterError
 

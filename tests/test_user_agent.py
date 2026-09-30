@@ -1,4 +1,4 @@
-"""El User-Agent de Chrome se mantiene al día solo (westalker.headers).
+"""El User-Agent de Chrome se mantiene al día solo (webstalker.headers).
 
 Antes era una constante congelada en Chrome 126; ahora la fuente de verdad es la
 API de versiones de Google, consultada como mucho una vez por semana y con

@@ -46,7 +46,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import alerts
-from .._vendor.westalker import schedule
+from .._vendor.webstalker import schedule
 from ..config import get_settings
 from .runner import _RUN_LOCK
 

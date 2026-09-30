@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from ._vendor.westalker import jitter
+from ._vendor.webstalker import jitter
 from .config import get_settings
 from .database import session_scope
 from .ingest.runner import run_all_enabled, run_search
