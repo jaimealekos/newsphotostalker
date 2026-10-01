@@ -62,7 +62,7 @@ def url_del_fotografo(agency: str, nombre: str | None) -> str | None:
 
     agencia = agency.strip().lower()
     if agencia == "reuters":
-        return REUTERS_BUSQUEDA.format(q=quote(nombre))
+        return REUTERS_BUSQUEDA.format(q=quote_plus(nombre))
     if agencia in ("getty", "afp"):
         # Mismos parámetros que build_search_url del adaptador: autoría exacta,
         # editorial, lo más nuevo primero. AFP se distribuye por Getty, y se

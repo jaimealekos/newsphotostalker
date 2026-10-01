@@ -9,9 +9,8 @@ from app.enlaces import url_del_fotografo
 
 def test_reuters_busca_por_nombre():
     url = url_del_fotografo("reuters", "Juan Medina")
-    assert url.startswith("https://www.reutersconnect.com/all?search=all%3A")
-    assert "Juan%20Medina" in url
-    assert "media-types=picture" in url  # solo fotos, como en la app
+    assert "/app/feed/pictures?query=" in url
+    assert "Juan+Medina" in url
 
 
 def test_getty_busca_por_autoria_exacta_no_por_texto():

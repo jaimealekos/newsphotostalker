@@ -1,6 +1,6 @@
 """Reuters Connect adapter (browser-driven).
 
-VERIFIED AGAINST THE LIVE SERVICE (2026-07) with a manually established session.
+VERIFIED AGAINST THE LIVE SERVICE (2026-10) with a manually established session.
 Reuters Connect requires a real login and is protected by a DataDome bot-wall,
 so this adapter drives a headed, logged-in Chromium profile (see
 :mod:`.live_base`). The verified contract:
@@ -11,17 +11,22 @@ so this adapter drives a headed, logged-in Chromium profile (see
   contraseña contra auth.thomsonreuters.com— hace que Reuters contabilice
   intentos fallidos y bloquee la cuenta por IP (pasó en 08-2026). Si no hay
   sesión viva, login() falla limpiamente y pide el login manual.
-* Search URL: https://www.reutersconnect.com/all?search=all%3A<query>
-  (the "all:" prefix searches everything; a photographer's name matches their
-  credited images). ``media-types=picture`` restricts to stills.
-* Result cards use stable data-qa-component hooks:
-    [data-qa-component="item-overview"]      one result card
-      [data-qa-id]                           newsml id  -> external_id
-      a[href*='/item/']                      detail URL
-      [data-qa-component="item-headline"]    title
-      [data-qa-component="overview-date"]    "dd/mm/yyyy HH:MM"
-      [data-qa-component="overview-source"]  distributor/source (e.g. ZUMA)
-      [data-qa-component="overview-thumbnail"] CSS background-image -> preview
+* Web nueva de Next.js (estrenada el 01-10-2026). Búsqueda solo de fotos:
+  https://www.reutersconnect.com/app/feed/pictures?query=<q>, más reciente
+  primero. Es texto libre: ``search-scope`` se ignora y MEZCLA otros fotógrafos,
+  así que el filtro por autor se aplica después (solo para kind="photographer").
+* Tarjetas: ``[data-testid="feed-asset-card"]`` (60 por tanda), y el botón para
+  paginar es el texto exacto «Load more». Las tandas se AÑADEN: ya no hay lista
+  virtualizada.
+* Los datos de cada foto no están en el DOM de la tarjeta sino en el payload RSC
+  de Next. La primera tanda va en el HTML, en scripts
+  ``self.__next_f.push([1,"<trozo>"])``; las siguientes llegan como cuerpo RSC
+  (``text/x-component``) de un POST a la propia URL que dispara «Load more». En
+  ese texto cada foto es un objeto JSON que empieza por ``{"uri":"tag:reuters``:
+  ``versionedUri`` es el external_id (mismo formato que ya se guardaba),
+  ``headline`` el título, ``byline`` el fotógrafo, ``createdDateTime`` la fecha
+  UTC y ``thumbnailUrlLarge`` la miniatura de 640; ``previewUrl`` lleva marca de
+  agua y NO se usa.
 * Preview images live on cdn1.agency.thomsonreuters.com and require a
   reutersconnect.com Referer to download (handled by the base download()).
 
@@ -33,36 +38,40 @@ ruta ``/watermark/…/800x800``, pero va SIN firmar y responde 403 incluso desde
 dentro de la propia página con la sesión iniciada; las de 800 firmadas no
 existen, y la ficha misma solo llega a mostrar imágenes de 640. Por eso el
 adaptador no abre la ficha: sería tiempo perdido.
-
-Card overviews expose the *source agency*, not the individual byline, so for
-photographer searches the photographer is taken to be the query itself.
 """
 
 from __future__ import annotations
 
+import json
 import re
+import unicodedata
 from datetime import datetime, timezone
-from urllib.parse import quote
+from urllib.parse import quote_plus
 
 from dateutil import parser as dateparser
 
 from .base import RawAsset
 from .live_base import LiveAdapter, LiveAdapterError, SinSesionError
 
-SEARCH_URL = "https://www.reutersconnect.com/all?search=all%3A{q}&media-types=picture&sort=newest"
+AGENCY = "reuters"
 
-CARD = '[data-qa-component="item-overview"]'
-# Reuters pagina con un botón "LOAD MORE" (no scroll infinito) que avanza una
-# lista VIRTUALIZADA. Hook estable del botón (el texto va en un <span> y en
-# mayúsculas por CSS, así que no vale un selector por texto).
-LOAD_MORE = '[data-qa-component="load-more-button"]'
-# Tope de pulsaciones de "LOAD MORE" (evita bucles en consultas muy prolíficas).
-# ~12 resultados por tanda: 60 tandas ≈ 720 resultados.
+# Web nueva (Next.js, 01-10-2026): búsqueda solo de fotos, texto libre y orden
+# más reciente primero. La query va con quote_plus, no con quote.
+SEARCH_URL = "https://www.reutersconnect.com/app/feed/pictures?query={q}"
+
+CARD = '[data-testid="feed-asset-card"]'
+# Botón de paginar: texto visible exacto «Load more». Las tandas se AÑADEN (la
+# lista ya no está virtualizada), así que basta con ir leyendo lo nuevo.
+LOAD_MORE = "Load more"
+# Prefijo de la URL a la que Next manda el POST de «Load more» (cuerpo RSC).
+FEED_URL_PREFIX = "https://www.reutersconnect.com/app/feed"
+# Tope de pulsaciones de "Load more" (evita bucles en consultas muy prolíficas).
+# ~60 resultados por tanda: 60 tandas ≈ 3600 resultados.
 MAX_LOAD_MORE_CLICKS = 60
 
 
 class ReutersAdapter(LiveAdapter):
-    agency = "reuters"
+    agency = AGENCY
     requires_login = True
 
     def login(self) -> None:
@@ -143,7 +152,7 @@ class ReutersAdapter(LiveAdapter):
         return "viva"
 
     def search(self, *, kind, query, since, limit=100):
-        url = SEARCH_URL.format(q=quote(query))
+        url = SEARCH_URL.format(q=quote_plus(query))
         self.page.goto(url, wait_until="domcontentloaded")
         try:
             self.page.wait_for_selector(CARD, timeout=self.settings.playwright.timeout_ms)
@@ -151,40 +160,65 @@ class ReutersAdapter(LiveAdapter):
             raise self._sin_tarjetas(url, exc) from exc
         self.page.wait_for_timeout(1200)
 
-        # La lista de resultados está VIRTUALIZADA: el DOM solo mantiene ~12
-        # tarjetas a la vez y "LOAD MORE" avanza la ventana en lugar de acumular.
-        # Por eso cosechamos por external_id tras cada tanda (no una sola vez al
-        # final). Orden newest-first: paramos al rebasar el cursor (since) o al
-        # reunir 'limit' resultados nuevos.
         since_aware = _aware(since) if since is not None else None
+        # TODOS los ítems leídos: el cursor lo marca el feed entero, no solo las
+        # fotos que pasan el filtro de autor.
         collected: dict[str, RawAsset] = {}
+        pendiente: list[str] = []  # tandas RSC recibidas y aún sin leer
+        primera = True
         dry = 0
+        # Orden newest-first: paramos al rebasar el cursor (since) o al reunir
+        # 'limit' resultados nuevos del autor buscado.
         for step in range(MAX_LOAD_MORE_CLICKS + 1):
-            added = self._harvest_visible(collected, kind, query)
+            textos = pendiente
+            pendiente = []
+            if primera:
+                textos = [_rsc_del_html(self.page.content()), *textos]
+                primera = False
+
+            agregados = 0
+            for texto in textos:
+                for item in _items_del_rsc(texto):
+                    asset = _item_a_asset(item, kind, query)
+                    if asset is None or asset.external_id in collected:
+                        continue
+                    collected[asset.external_id] = asset
+                    agregados += 1
 
             if since_aware is not None and self._reaches_cursor(collected, since_aware):
                 break
-            if len(self._newer_than(collected, since_aware)) >= limit:
+            if len(self._nuevas(collected, since_aware, kind, query)) >= limit:
                 break
-            if step > 0 and added == 0:
+            if step > 0 and agregados == 0:
                 dry += 1
                 if dry >= 2:  # dos tandas sin novedades: fin de resultados
                     break
             else:
                 dry = 0
 
+            if step >= MAX_LOAD_MORE_CLICKS:  # no habrá otra vuelta: no pulsar
+                break
             try:
-                btn = self.page.wait_for_selector(LOAD_MORE, timeout=6000)
+                btn = self.page.get_by_text(LOAD_MORE, exact=True)
+                btn.wait_for(timeout=6000)
             except Exception:  # noqa: BLE001 - no hay más botón: fin de resultados
                 break
             try:
-                btn.scroll_into_view_if_needed()
-                btn.click()
-            except Exception:  # noqa: BLE001
-                break
-            self.page.wait_for_timeout(1800)
+                # La tanda llega como POST a la propia URL; se espera la
+                # respuesta en vez de dormir un tiempo fijo.
+                with self.page.expect_response(_es_respuesta_feed, timeout=6000) as espera:
+                    btn.scroll_into_view_if_needed()
+                    btn.click()
+            except Exception:  # noqa: BLE001 - no llegó tanda: cuenta como sin novedades
+                continue
+            try:
+                pendiente.append(espera.value.text())
+            except Exception as exc:  # noqa: BLE001 - cuerpo RSC ilegible
+                raise LiveAdapterError(
+                    f"Reuters: no se pudo leer la tanda RSC de {espera.value.url}: {exc}"
+                ) from exc
 
-        assets = self._newer_than(collected, since_aware)
+        assets = self._nuevas(collected, since_aware, kind, query)
         assets.sort(
             key=lambda a: a.captured_at or datetime.min.replace(tzinfo=timezone.utc),
             reverse=True,
@@ -231,20 +265,21 @@ class ReutersAdapter(LiveAdapter):
         # sabíamos cuál de tres cosas era; el diagnóstico que se lleva puesto lo
         # contó, y son dos episodios con la MISMA huella: 27-08-2026 (~4 h) y
         # 31-08-2026 (~8 h, 09:01→17:05). En los dos, la maqueta entra entera
-        # —cabecera, filtros, el avatar de tu cuenta: 23 nodos data-qa-component—
-        # y la rejilla de resultados se queda vacía en TODAS las búsquedas a la
-        # vez, con el keep-alive viendo la sesión viva cada hora; luego se
-        # arregla solo. Eso es un corte del lado de Reuters, no una avería de
-        # aquí, y el mensaje lo dice para que nadie salga corriendo a rehacer una
-        # sesión que está perfectamente. El diagnóstico sigue detrás a propósito:
-        # es lo que permitirá DESMENTIR esta lectura si algún día la huella
-        # cambia —una maqueta nueva daría otro recuento de nodos, y cero
-        # resultados de verdad traería su texto de «sin resultados»—.
+        # —cabecera, filtros, el avatar de tu cuenta— y la rejilla se queda con
+        # CERO tarjetas feed-asset-card en TODAS las búsquedas a la vez, con el
+        # keep-alive viendo la sesión viva cada hora; luego se arregla solo. Eso
+        # es un corte del lado de Reuters, no una avería de aquí, y el mensaje lo
+        # dice para que nadie salga corriendo a rehacer una sesión que está
+        # perfectamente. El diagnóstico sigue detrás a propósito: es lo que
+        # permitirá DESMENTIR esta lectura si algún día la huella cambia —una
+        # maqueta nueva daría otro recuento de tarjetas, y cero resultados de
+        # verdad traería su texto de «sin resultados»—.
         return LiveAdapterError(
             f"Reuters: la página carga con la sesión viva, pero no pinta ni una "
             f"tarjeta en {url}. Suele ser un corte de Reuters (visto el 27 y el "
             f"31-08-2026, horas seguidas y en todas las búsquedas a la vez) que "
-            f"se recupera solo: la sesión no se toca. ({exc}); "
+            f"se recupera solo: la sesión no se toca. Si dura más de unas horas, "
+            f"puede ser otra maqueta nueva (pasó el 01-10-2026). ({exc}); "
             f"{self._diagnostico_pagina()}"
         )
 
@@ -268,7 +303,7 @@ class ReutersAdapter(LiveAdapter):
         sondas = (
             ("url", lambda: self.page.url),
             ("título", lambda: self.page.title()),
-            ("nodos data-qa-component", lambda: len(self.page.query_selector_all("[data-qa-component]"))),
+            ("tarjetas feed-asset-card", lambda: len(self.page.query_selector_all(CARD))),
             ("texto", lambda: _recorte(self.page.inner_text("body", timeout=2000))),
         )
         partes = []
@@ -279,16 +314,17 @@ class ReutersAdapter(LiveAdapter):
                 partes.append(f"{etiqueta}=?")
         return _cita_marcas("diagnóstico: " + ", ".join(partes))
 
-    def _harvest_visible(self, collected: dict, kind: str, query: str) -> int:
-        """Parsea las tarjetas ahora visibles y añade las nuevas. Devuelve
-        cuántas se añadieron (0 = la ventana no trajo nada nuevo)."""
-        added = 0
-        for card in self.page.query_selector_all(CARD):
-            asset = self._parse_card(card, kind, query)
-            if asset and asset.external_id not in collected:
-                collected[asset.external_id] = asset
-                added += 1
-        return added
+    def _nuevas(self, collected: dict, since_aware: datetime | None, kind: str, query: str) -> list[RawAsset]:
+        """Ítems nuevos tras el cursor que además superan el filtro de autor.
+
+        El filtro se aplica AQUÍ, antes de contar para 'limit' y antes de
+        devolver; 'collected' conserva todos los leídos para que el cursor lo
+        marque el feed entero (que mezcla fotógrafos).
+        """
+        return [
+            a for a in self._newer_than(collected, since_aware)
+            if _es_del_autor(a, kind, query)
+        ]
 
     def _newer_than(self, collected: dict, since_aware: datetime | None) -> list[RawAsset]:
         assets = list(collected.values())
@@ -306,56 +342,6 @@ class ReutersAdapter(LiveAdapter):
             a.captured_at is not None and _aware(a.captured_at) <= since_aware
             for a in collected.values()
         )
-
-    def _parse_card(self, card, kind: str, query: str) -> RawAsset | None:
-        def comp_text(name):
-            el = card.query_selector(f'[data-qa-component="{name}"]')
-            return el.inner_text().strip() if el else None
-
-        # The newsml id lives in data-qa-id on the card element itself (a nested
-        # element carries an unrelated "videos" qa-id, so read the card's own).
-        external_id = card.get_attribute("data-qa-id")
-        # Cards without a newsml data-qa-id are cross-sell/promo tiles — skip.
-        if not external_id or not external_id.startswith("tag:reuters"):
-            return None
-        link_el = card.query_selector("a[href*='/item/']")
-        href = link_el.get_attribute("href") if link_el else None
-
-        thumb_el = card.query_selector('[data-qa-component="overview-thumbnail"]')
-        preview_url = None
-        if thumb_el:
-            preview_url = self._bg_of(thumb_el)
-
-        title = comp_text("item-headline")
-        source = comp_text("overview-source")
-        date_txt = comp_text("overview-date")
-
-        return RawAsset(
-            external_id=external_id,
-            agency=self.agency,
-            title=title,
-            caption=comp_text("item-overview") or title,
-            photographer=(query if kind == "photographer" else None),
-            credit=source,
-            captured_at=_parse_reuters_date(date_txt),
-            keywords=[query] + ([source] if source else []),
-            detail_url=_absolute(href),
-            thumbnail_url=preview_url,
-            preview_url=preview_url,
-            raw_metadata={
-                "source": "reutersconnect.com",
-                "distributor": source,
-                "search_kind": kind,
-                "search_query": query,
-                "date_text": date_txt,
-            },
-        )
-
-    def _bg_of(self, handle) -> str | None:
-        css = handle.evaluate("el => getComputedStyle(el).backgroundImage")
-        m = re.search(r'url\(["\']?([^"\')]+)', css or "")
-        return m.group(1) if m else None
-
 
 
 def _recorte(texto: str | None, limite: int = 150) -> str:
@@ -389,20 +375,135 @@ def _cita_marcas(texto: str) -> str:
     return re.sub(marcas, _cita, texto, flags=re.IGNORECASE) if marcas else texto
 
 
-def _parse_reuters_date(text: str | None) -> datetime | None:
-    if not text:
+def _es_respuesta_feed(respuesta) -> bool:
+    """¿Es la respuesta del POST de «Load more»? (filtro para expect_response)."""
+    try:
+        peticion = respuesta.request
+        return peticion.method == "POST" and peticion.url.startswith(FEED_URL_PREFIX)
+    except Exception:  # noqa: BLE001 - un objeto raro no debe casar
+        return False
+
+
+def _rsc_del_html(html: str | None) -> str:
+    """Trozo RSC que Next incrusta en el HTML de la primera tanda.
+
+    Primera tanda: los datos van en scripts ``self.__next_f.push([1,"…"])``. Se
+    decodifica cada push (es una lista JSON) y se concatenan los elementos [1]
+    que sean cadena. ``self.__next_f`` evaluado en la página viene vacío tras
+    hidratar, así que la fuente es el HTML, no la variable.
+    """
+    trozos = re.findall(r'self\.__next_f\.push\((\[.*?\])\)</script>', html or "", re.S)
+    partes = []
+    for trozo in trozos:
+        try:
+            dato = json.loads(trozo)
+        except ValueError:
+            continue
+        if isinstance(dato, list) and len(dato) > 1 and isinstance(dato[1], str):
+            partes.append(dato[1])
+    return "".join(partes)
+
+
+def _items_del_rsc(texto: str | None) -> list[dict]:
+    """Objetos de foto que hay en un texto RSC, en orden de aparición.
+
+    Cada foto empieza por ``{"uri":"tag:reuters``; se decodifica desde ahí con
+    ``raw_decode`` y se salta lo que ocupe, porque el texto trae mucho más que
+    fotos. Las coincidencias que no decodifican se ignoran.
+    """
+    items: list[dict] = []
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r'\{"uri":"tag:reuters', texto or ""):
+        try:
+            obj, _ = decoder.raw_decode(texto, match.start())
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            items.append(obj)
+    return items
+
+
+def _texto_rsc(valor) -> str | None:
+    """Campo de texto del RSC: ``"$undefined"`` y los vacíos cuentan como None."""
+    if not isinstance(valor, str):
+        return None
+    valor = valor.strip()
+    if not valor or valor == "$undefined":
+        return None
+    return valor
+
+
+def _parse_iso_utc(valor) -> datetime | None:
+    """``createdDateTime`` ISO UTC (con «Z») como datetime aware, o None."""
+    texto = _texto_rsc(valor)
+    if not texto:
         return None
     try:
-        # Reuters shows dd/mm/yyyy HH:MM
-        return dateparser.parse(text, dayfirst=True).replace(tzinfo=timezone.utc)
+        dt = dateparser.parse(texto)
     except (ValueError, OverflowError):
         return None
+    return _aware(dt) if dt is not None else None
 
 
-def _absolute(href: str | None) -> str | None:
-    if not href:
+def _item_a_asset(item: dict, kind: str, query: str) -> RawAsset | None:
+    """Convierte un objeto RSC de foto en RawAsset; None si no es aprovechable."""
+    external_id = _texto_rsc(item.get("versionedUri"))
+    if not external_id:
         return None
-    return href if href.startswith("http") else f"https://www.reutersconnect.com{href}"
+    fuente = item.get("source")
+    distribuidor = _texto_rsc(fuente.get("name")) if isinstance(fuente, dict) else None
+    headline = _texto_rsc(item.get("headline"))
+    caption = _texto_rsc(item.get("caption")) or headline
+    byline = _texto_rsc(item.get("byline"))
+    credit = _texto_rsc(item.get("credit"))
+    thumb = _texto_rsc(item.get("thumbnailUrlLarge"))
+    return RawAsset(
+        external_id=external_id,
+        agency=AGENCY,
+        title=headline,
+        caption=caption,
+        photographer=byline or query,
+        credit=credit,
+        captured_at=_parse_iso_utc(item.get("createdDateTime")),
+        keywords=[query] + ([credit] if credit else []),
+        detail_url=None,
+        thumbnail_url=thumb,
+        preview_url=thumb,
+        raw_metadata={
+            "source": "reutersconnect.com",
+            "distributor": distribuidor,
+            "search_kind": kind,
+            "search_query": query,
+            "byline": byline,
+            "city": _texto_rsc(item.get("city")),
+            "country": _texto_rsc(item.get("country")),
+            "slug": _texto_rsc(item.get("slug")),
+        },
+    )
+
+
+def _plegado(texto: str | None) -> str:
+    """Texto comparable: sin tildes (NFKD), en minúsculas y sin espacios de más."""
+    if not texto:
+        return ""
+    sin_tildes = "".join(
+        c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c)
+    )
+    return re.sub(r"\s+", " ", sin_tildes).strip().lower()
+
+
+def _es_del_autor(asset: RawAsset, kind: str, query: str) -> bool:
+    """¿La foto es del fotógrafo buscado? Con kind "text" no se filtra nada.
+
+    Se compara el BYLINE real (``raw_metadata["byline"]``), no
+    ``asset.photographer``: este último cae a la query cuando falta, y una foto
+    sin byline no es del autor. La búsqueda de texto libre MEZCLA otros
+    fotógrafos, así que la coincidencia se decide plegando ambos lados (Reuters
+    da los nombres sin tildes). Solo se aplica a kind="photographer".
+    """
+    if kind != "photographer":
+        return True
+    return _plegado(asset.raw_metadata.get("byline")) == _plegado(query)
 
 
 def _aware(dt: datetime) -> datetime:

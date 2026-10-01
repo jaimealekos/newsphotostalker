@@ -6,8 +6,6 @@ These don't hit the network — they guard the verified request contracts
 
 from __future__ import annotations
 
-from datetime import timezone
-
 import pytest
 
 from app.config import get_settings
@@ -16,7 +14,6 @@ from app.ingest.ap import APAdapter, _safe_date
 from app.ingest.base import RawAsset
 from app.ingest.getty import GettyAdapter, _find_comp, _strip_accents
 from app.ingest.http_base import HttpAdapterError
-from app.ingest.reuters import _parse_reuters_date
 
 
 def _settings():
@@ -216,7 +213,6 @@ def test_getty_sigue_leyendo_la_maqueta_vieja():
     )
 
 
-# --- Reuters --------------------------------------------------------------
 # --- Getty: comp grande de la ficha ---------------------------------------
 # El listado solo trae el JPEG de 612px y su firma va atada a ese tamaño; los
 # comps de 1024/2048 van firmados aparte y solo salen en la ficha de la foto.
@@ -251,15 +247,3 @@ def test_getty_comp_cae_al_1024_si_no_hay_2048():
 
 def test_getty_sin_comp_devuelve_none():
     assert _find_comp("<html>ni una foto</html>", "2288794175") is None
-
-
-def test_reuters_date_is_day_first():
-    dt = _parse_reuters_date("06/07/2026 17:23")
-    assert dt is not None
-    assert (dt.day, dt.month, dt.year) == (6, 7, 2026)
-    assert dt.tzinfo == timezone.utc
-
-
-def test_reuters_bad_date_returns_none():
-    assert _parse_reuters_date("") is None
-    assert _parse_reuters_date(None) is None

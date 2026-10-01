@@ -165,7 +165,7 @@ Botón **+ Nueva búsqueda**. Campos:
 |---|---|---|
 | AP | `photographer.name:"…"` (exacto) | términos libres (p. ej. `APTOPIX`) |
 | Getty / AFP | **nombre de artista EXACTO y completo** | frase libre |
-| Reuters | nombre del fotógrafo (busca sus créditos) | frase libre |
+| Reuters | nombre del fotógrafo **completo**; solo entran las fotos que firma él (acentos indiferentes) | frase libre |
 
 > **Getty y los nombres**: `artistexact` exige el nombre **completo y exacto** del
 > artista. Un nombre parcial puede no coincidir o caer en un homónimo antiguo
@@ -395,7 +395,10 @@ API JSON (con sesión): `GET /api/status`, `GET /api/searches`.
   las dos con la misma señal: falla en **todas** las búsquedas a la vez y el
   keep-alive sigue viendo la sesión viva. El diagnóstico que acompaña al mensaje
   —título, URL, nodos de la maqueta y un trozo del texto— es lo que permite
-  distinguirlo de un cambio de maqueta si algún día deja de encajar.
+  distinguirlo de un cambio de maqueta si algún día deja de encajar. Ya pasó: el
+  01-10-2026 Reuters estrenó web, las búsquedas redirigían a `/app` con 0 tarjetas
+  durante horas, y hubo que adaptar el programa. Si dura más de unas horas,
+  sospecha de eso.
 - **Getty devuelve 0**: revisa que el nombre de artista sea el **exacto y completo**.
 - **`spawn UNKNOWN` al lanzar una búsqueda de Reuters (Windows)**: el Chromium
   que empaqueta Playwright no arranca en modo headed en bastantes máquinas

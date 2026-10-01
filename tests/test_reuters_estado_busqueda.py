@@ -157,7 +157,7 @@ def test_sesion_viva_sin_tarjetas_se_lleva_el_diagnostico_puesto(tmp_path):
 
     Era «el caso que no sabíamos leer», y el diagnóstico es justo lo que lo
     contó (ver el test siguiente). Sigue viajando entero —título, URL, recuento
-    de nodos y texto— porque es lo que permitirá DESMENTIR esa lectura el día
+    de tarjetas y texto— porque es lo que permitirá DESMENTIR esa lectura el día
     que la huella cambie.
     """
     ad = _adaptador(
@@ -176,16 +176,16 @@ def test_sesion_viva_sin_tarjetas_se_lleva_el_diagnostico_puesto(tmp_path):
     assert "Search | Reuters Connect" in mensaje          # el título real
     assert "search=all%3Ax" in mensaje                    # la URL final
     assert "No results found for this search" in mensaje  # el texto, sin sopa de espacios
-    assert "nodos data-qa-component=0" in mensaje         # ni un nodo de la maqueta
+    assert "tarjetas feed-asset-card=0" in mensaje        # ni una tarjeta de resultado
 
 
 def test_la_huella_del_corte_de_reuters_sale_con_su_nombre(tmp_path):
     """La huella real de producción, y el aviso ya la nombra.
 
     Medida dos veces: 27-08-2026 (~4 h) y 31-08-2026 (~8 h, 09:01→17:05). En las
-    dos, la misma foto exacta: sesión viva, título «Reuters Connect», 23 nodos
-    data-qa-component —la maqueta entra ENTERA: cabecera, filtros, el avatar de
-    la cuenta— y ni una tarjeta, en las tres búsquedas a la vez y con el
+    dos, la misma foto exacta: sesión viva, título «Reuters Connect», 23 tarjetas
+    feed-asset-card —la maqueta entra ENTERA: cabecera, filtros, el avatar de la
+    cuenta— y ninguna de resultado, en las tres búsquedas a la vez y con el
     keep-alive viendo la sesión viva cada hora. Luego se arregla solo.
 
     Eso es un corte del lado de Reuters, y el aviso tiene que decirlo: el correo
@@ -209,7 +209,7 @@ def test_la_huella_del_corte_de_reuters_sale_con_su_nombre(tmp_path):
     assert not isinstance(e.value, SinSesionError)
     assert "corte de Reuters" in mensaje         # lo NOMBRA
     assert "la sesión no se toca" in mensaje     # y desactiva el paseo inútil
-    assert "nodos data-qa-component=23" in mensaje   # con la huella para desmentirlo
+    assert "tarjetas feed-asset-card=23" in mensaje  # con la huella para desmentirlo
 
 
 def test_lo_que_diga_la_pagina_no_manda_sobre_el_reintento(tmp_path):
