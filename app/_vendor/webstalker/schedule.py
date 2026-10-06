@@ -29,27 +29,41 @@ def next_run_at(
     rand: Rand = random.random,
     quiet: QuietHours | None = None,
     blocked_until: datetime | None = None,
+    advance_spread: timedelta | None = None,
 ) -> datetime:
     """Instante en que debe volver a correr un trabajo periódico.
 
     El retroceso manda sobre el intervalo: si `blocked_until` sigue en el futuro,
     vence tal cual y no se sortea ni se aplica el silencio. Sin retroceso se
     aplica el jitter (hacia abajo por defecto) y, si hay `quiet`, se pospone al
-    fin de la franja.
+    fin de la franja. Con `advance_spread` el trabajo se adelanta al azar dentro
+    de `[start - advance_spread, start)` en vez de posponerse.
     """
     _check_aware(now)
     if blocked_until is not None:
         _check_aware(blocked_until, "blocked_until")
         if blocked_until > now:
             return blocked_until
+    if advance_spread is not None and advance_spread < timedelta(0):
+        raise ValueError(
+            f"advance_spread fuera de rango: {advance_spread}; admite >= 0"
+        )
     step = (
         jitter_symmetric(interval, jitter_ratio, rand)
         if symmetric
         else jitter_down(interval, jitter_ratio, rand)
     )
     target = now + step
-    if quiet is not None:
-        target = quiet.postpone(target)
+    if quiet is not None and quiet.contains(target):
+        if advance_spread is None:
+            target = quiet.postpone(target)
+        else:
+            start = quiet.start_before(target)
+            target = max(now, start - advance_spread * rand())
+            if quiet.contains(target):
+                # Con rand()==0 el candidato cae justo en `start`, que está
+                # dentro; retrocedemos un segundo para no caer nunca en la franja.
+                target = start - timedelta(seconds=1)
     return target
 
 

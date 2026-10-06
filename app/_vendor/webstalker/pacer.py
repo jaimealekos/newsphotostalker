@@ -35,19 +35,22 @@ class Pacer:
         self._spread_s = spread_s
         self._clock = clock
         self._rand = rand
-        self._last: dict[str, float] = {}
+        self._last: dict[str, tuple[float, float]] = {}
 
     def wait_time(self, key: str) -> float:
         """Segundos que faltan para poder pedir a `key` (0.0 si no hay marca)."""
-        last = self._last.get(key)
-        if last is None:
+        marked = self._last.get(key)
+        if marked is None:
             return 0.0
-        gap = spread_gap(self._gap_s, self._spread_s, self._rand)
+        last, gap = marked
         return max(0.0, gap - (self._clock() - last))
 
     def mark(self, key: str) -> None:
-        """Anota el instante actual como última petición a `key`."""
-        self._last[key] = self._clock()
+        """Sortea el hueco de esta petición y anota su instante para `key`."""
+        self._last[key] = (
+            self._clock(),
+            spread_gap(self._gap_s, self._spread_s, self._rand),
+        )
 
     @contextmanager
     def pace(
