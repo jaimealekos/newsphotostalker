@@ -48,6 +48,7 @@ from pathlib import Path
 from .. import alerts
 from .._vendor.webstalker import schedule
 from ..config import get_settings
+from . import cookies_auth
 from .runner import _RUN_LOCK
 
 log = logging.getLogger("keepalive")
@@ -311,6 +312,17 @@ def _keepalive_locked(settings, cred) -> None:
                 if estado == "viva":
                     log.info("keepalive: la búsqueda de calentamiento no rindió (%s)", exc)
 
+        # Rastro de las cookies de acceso de auth.thomsonreuters.com, ya con el
+        # estado FINAL: cuando la sesión muera, el aviso podrá decir con datos
+        # cuándo se vio la última renovación. Nunca tumba el keep-alive: la
+        # lectura del contexto se protege aquí y anota ya se protege sola.
+        try:
+            cookies_context = adapter.page.context
+        except Exception as exc:  # noqa: BLE001 - el rastro es un extra
+            cookies_context = None
+            log.warning("keepalive: sin contexto para el rastro de cookies: %s", exc)
+        cookies_auth.anota(settings, cookies_context, estado)
+
         if estado == "viva":
             # Solo se rearma el canal de la SESIÓN. Antes se anotaba aquí un run
             # bueno de la agencia, y ese apunte horario rearmaba el aviso de
@@ -348,7 +360,13 @@ def _keepalive_locked(settings, cred) -> None:
         marca_senal(settings, motivo="sesión caída")  # el keep-alive corrió; otra cosa es lo que encontró
         edad = dias_desde_login_humano(settings)
         duracion = f"La sesión aguantó {edad:.1f} días. " if edad is not None else ""
-        log.warning("keepalive: sesión de Reuters caída; hace falta login manual. %s", duracion)
+        # El rastro de cookies añade el DATO que falta para diagnosticar: cuándo
+        # se vio la última renovación frente a la última comprobación.
+        resumen = cookies_auth.resumen(settings)
+        log.warning(
+            "keepalive: sesión de Reuters caída; hace falta login manual. %s%s",
+            duracion, f" {resumen}" if resumen else "",
+        )
         alerts.vigila(
             settings,
             CLAVE_SESION,
@@ -357,7 +375,8 @@ def _keepalive_locked(settings, cred) -> None:
             (
                 f"El keep-alive ha encontrado la sesión de Reuters caída. {duracion}"
                 "Mientras no la rehagas, las búsquedas de Reuters no traerán nada.\n\n"
-                "Entra a mano una vez desde «ajustes → iniciar sesión en Reuters» "
+                + (f"{resumen}\n\n" if resumen else "")
+                + "Entra a mano una vez desde «ajustes → iniciar sesión en Reuters» "
                 "(login_reuters.bat / python -m scripts.login_reuters): se abre una "
                 "ventana del navegador, resuelves el acceso y la sesión queda "
                 "guardada en el perfil.\n\n"

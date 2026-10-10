@@ -18,12 +18,23 @@ en una tormenta de correos (27-08-2026, tres avisos idénticos en una tarde).
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 from app.ingest import keepalive
 
 
+class _Context:
+    """Contexto de Playwright de pega: sin cookies de acceso que anotar."""
+
+    def cookies(self):
+        return []
+
+
 class _Page:
+    def __init__(self):
+        self.context = _Context()
+
     def goto(self, *a, **k):
         pass
 
@@ -496,6 +507,69 @@ def test_un_fichero_de_login_corrupto_no_rompe(tmp_path):
     s = SimpleNamespace(data_dir=tmp_path)
     keepalive._ruta_login_humano(s).write_text("{no es json")
     assert keepalive.dias_desde_login_humano(s) is None
+
+
+def test_keepalive_anota_el_estado_final(tmp_path, monkeypatch):
+    """``anota`` recibe el estado FINAL de la clasificación, incluida la
+    reclasificación tras un tropiezo de la búsqueda."""
+    from app.ingest.live_base import SinSesionError
+
+    s = SimpleNamespace(data_dir=tmp_path)
+    anotados: list[str] = []
+    monkeypatch.setattr(
+        keepalive.cookies_auth, "anota",
+        lambda settings, context, estado: anotados.append(estado),
+    )
+
+    for fake, esperado in [
+        (FakeAdapter(logged_in=True), "viva"),
+        (FakeAdapter(logged_in=True, challenge=True), "challenge"),
+        (FakeAdapter(logged_in=False), "caida"),
+    ]:
+        _engancha(monkeypatch, fake)
+        keepalive._keepalive_locked(s, SimpleNamespace())
+        assert anotados[-1] == esperado
+
+    # La búsqueda tropieza y Reuters la manda al login: el estado final es caida.
+    fake = FakeAdapter(logged_in=True)
+
+    def _al_login(**kw):
+        fake._logged_in = False
+        raise SinSesionError("Reuters mandó la búsqueda al login")
+
+    fake.search = _al_login
+    _engancha(monkeypatch, fake)
+    keepalive._keepalive_locked(s, SimpleNamespace())
+    assert anotados[-1] == "caida"
+
+
+def test_el_aviso_de_sesion_caida_lleva_el_resumen_de_cookies(tmp_path, monkeypatch):
+    """El rastro de cookies da el dato que faltaba para diagnosticar la caída:
+    cuándo se vio la última renovación frente a la última comprobación."""
+    from app.ingest import cookies_auth
+
+    s = SimpleNamespace(data_dir=tmp_path)
+    cookies_auth._ruta(s).write_text(
+        json.dumps(
+            {"ts": "2026-10-09T04:00:00+00:00", "estado": "viva",
+             "cookies": {"auth0": "2026-10-10T04:00:00+00:00"}}
+        )
+        + "\n"
+        + json.dumps(
+            {"ts": "2026-10-10T04:00:00+00:00", "estado": "viva",
+             "cookies": {"auth0": "2026-10-11T04:00:00+00:00"}}
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    fake = FakeAdapter(logged_in=False, challenge=False)
+    _, _, avisos = _engancha(monkeypatch, fake)
+    keepalive._keepalive_locked(s, SimpleNamespace())
+
+    assert len(avisos) == 1
+    assert "Última renovación vista de las cookies de acceso" in avisos[0][3]
+    assert "2026-10-10T04:00Z" in avisos[0][3]
 
 
 def test_keepalive_activo_por_defecto(tmp_path, monkeypatch):
