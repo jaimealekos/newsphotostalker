@@ -24,26 +24,23 @@ corre headed). `data/` y `config.local.yaml` se montan como volúmenes.
 ### Login de Reuters en un servidor sin pantalla
 
 El login de Reuters necesita interacción humana una vez. En un servidor sin
-pantalla, usa la imagen **noVNC**: levanta un escritorio virtual con el
-navegador dentro y lo publica en tu navegador de siempre.
+pantalla —y dentro de Docker no hay ninguna— se hace por **noVNC**: un escritorio
+virtual con el navegador dentro, publicado en el navegador de tu equipo.
+
+Desde la raíz del repo:
 
 ```bash
-docker build -t newsphotostalker-vnc -f deploy/docker/Dockerfile.vnc deploy/docker
-docker run --rm -it --init --shm-size=1g -p 6080:6080 \
-  -v "$PWD/data":/srv/app/data \
-  -v "$PWD/config.local.yaml":/srv/app/config.local.yaml:ro \
-  newsphotostalker-vnc
+sh deploy/docker/login_novnc.sh
 ```
 
-El login va en **dos pasos**, y la terminal es parte del proceso:
-
-1. Arranca el contenedor con la orden de arriba. **Deja esa terminal abierta**:
-   se queda esperando, y eso es lo correcto.
-2. Abre `http://SERVIDOR:6080/vnc.html` y entra en Reuters en la ventana que
-   verás ahí —correo, contraseña y el deslizador de DataDome si aparece—
-   **hasta ver tu panel**, no a medias.
-3. Vuelve a la terminal y pulsa **Intro**. Ahí se cierra el navegador y se
-   comprueba de verdad si la sesión quedó; te lo dice, no lo da por hecho.
+El script pone al día la imagen base, construye la de noVNC, **para el servicio**
+(una sola instancia de navegador sobre el perfil a la vez) e imprime una dirección
+`http://SERVIDOR:6080/vnc.html`. Ábrela y entra en Reuters en la ventana que
+verás ahí —correo, contraseña y el deslizador de DataDome si aparece— **hasta ver
+tu panel**, no a medias; luego pulsa **Intro** en esa terminal. Ahí se comprueba
+de verdad si la sesión quedó —te lo dice, no lo da por hecho— y **el servicio
+vuelve solo**, también con error o Ctrl+C. Necesita `config.local.yaml` en la
+raíz; si falta, lo dice y no arranca.
 
 La sesión queda en `data/browser/` (volumen compartido) y la app la reutiliza.
 Al terminar, el contenedor se para solo.
@@ -51,17 +48,33 @@ Al terminar, el contenedor se para solo.
 Verás un aviso de Chrome sobre `--no-sandbox` y errores de `dbus` en la
 consola: son normales dentro de un contenedor y no afectan al login.
 
+<details>
+<summary>Alternativa: construirlo y lanzarlo a mano</summary>
+
+```bash
+docker build -t newsphotostalker     -f deploy/docker/Dockerfile .
+docker build -t newsphotostalker-vnc -f deploy/docker/Dockerfile.vnc deploy/docker
+docker compose stop
+docker run --rm -it --init --shm-size=1g -p 6080:6080 \
+  -v "$PWD/data":/srv/app/data \
+  -v "$PWD/config.local.yaml":/srv/app/config.local.yaml:ro \
+  newsphotostalker-vnc
+docker compose start
+```
+
 Las dos opciones raras del `docker run` no son adorno:
 
-- **`-it`** — el Intro del paso 3 tiene que llegar a algún sitio. Sin esto la
-  entrada está cerrada, el programa lee fin-de-fichero, da el Intro por pulsado
-  al instante y termina con «no se detectó la sesión» antes de que te dé tiempo
-  a abrir el navegador.
+- **`-it`** — el Intro tiene que llegar a algún sitio. Sin esto la entrada está
+  cerrada, el programa lee fin-de-fichero, da el Intro por pulsado al instante y
+  termina con «no se detectó la sesión» antes de que te dé tiempo a abrir el
+  navegador.
 - **`--shm-size=1g`** — Docker da 64 MB a `/dev/shm` y el renderizador de Chrome
   se ahoga ahí: la ventana abre, la pestaña dice «Login | Reuters Connect»… y la
   página es un «Aw, Snap!» (SIGTRAP). Las búsquedas no lo sufren porque
   Playwright pasa `--disable-dev-shm-usage` por su cuenta; el login abre el
   navegador del sistema a pelo y no.
+
+</details>
 
 ### Si la pantalla de noVNC sale negra
 

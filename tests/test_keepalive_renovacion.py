@@ -503,6 +503,19 @@ def test_mide_cuanto_duro_la_sesion(tmp_path, monkeypatch):
     assert "días" in avisos[0][3]
 
 
+def test_aviso_de_sesion_caida_en_docker_remite_a_novnc(monkeypatch):
+    """En un contenedor el aviso no puede mandar al botón del panel (no hay
+    pantalla): tiene que dar el script de noVNC."""
+    monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "1")
+    fake = FakeAdapter(logged_in=False, challenge=False)
+    _, _, avisos = _engancha(monkeypatch, fake)
+
+    keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+
+    assert len(avisos) == 1
+    assert "sh deploy/docker/login_novnc.sh" in avisos[0][3]
+
+
 def test_un_fichero_de_login_corrupto_no_rompe(tmp_path):
     s = SimpleNamespace(data_dir=tmp_path)
     keepalive._ruta_login_humano(s).write_text("{no es json")

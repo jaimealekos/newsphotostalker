@@ -145,7 +145,8 @@ nada. El programa **nunca teclea tu contraseña** —el login siempre lo haces t
 mantiene la sesión viva él solo; cuando Reuters la caduque, te lo dice y repites
 el login: un minuto. En un servidor sin pantalla, entra en tu portátil y trae la
 sesión con *exportar sesión* / *importar sesión*. Todo el detalle, en el
-[manual](MANUAL.md).
+[manual](MANUAL.md). En un servidor **Docker**, el login va por noVNC:
+`sh deploy/docker/login_novnc.sh`.
 
 ---
 

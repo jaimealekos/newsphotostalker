@@ -45,6 +45,7 @@ agencies:
     # «ajustes → iniciar sesión en Reuters». El programa NUNCA teclea tu
     # contraseña (automatizar el login hace que Reuters bloquee la cuenta),
     # así que no hace falta escribirla aquí. username es solo informativo.
+    # En Docker no hay pantalla: el login va por noVNC (sh deploy/docker/login_novnc.sh).
     username: null
     password: null
 

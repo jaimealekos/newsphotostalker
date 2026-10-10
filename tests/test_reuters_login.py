@@ -11,6 +11,10 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from app.ingest import reuters_login as rl
 
@@ -207,3 +211,117 @@ def test_matar_navegadores_solo_toca_el_perfil_indicado(monkeypatch, tmp_path):
     assert n == 1
     assert len(matados) == 1
     assert str(nuestro).lower() in " ".join(matados[0]).lower()
+
+
+# --- Docker: en un contenedor no hay pantalla -------------------------------
+
+
+def test_en_docker_lee_la_variable(monkeypatch):
+    """La marca la pone el Dockerfile; fuera del contenedor no está."""
+    monkeypatch.delenv("NEWSPHOTOSTALKER_DOCKER", raising=False)
+    assert rl.en_docker() is False
+
+    monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "1")
+    assert rl.en_docker() is True
+
+    monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "0")
+    assert rl.en_docker() is False
+
+
+def test_instrucciones_login_fuera_de_docker(monkeypatch):
+    """Sin Docker, el camino de siempre: abrir el navegador del sistema."""
+    monkeypatch.delenv("NEWSPHOTOSTALKER_DOCKER", raising=False)
+    texto = rl.instrucciones_login()
+    assert "ajustes → iniciar sesión en Reuters" in texto
+    assert "login_reuters.bat" in texto
+    assert "login_novnc.sh" not in texto
+
+
+def test_instrucciones_login_en_docker(monkeypatch):
+    """En Docker, el botón no sirve: se rehace por noVNC, en un paso."""
+    monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "1")
+    texto = rl.instrucciones_login()
+    assert "sh deploy/docker/login_novnc.sh" in texto
+    assert "pulsa Intro" in texto
+    assert "ajustes → iniciar sesión en Reuters" not in texto
+
+
+def _html_ajustes(monkeypatch, *, docker):
+    """El HTML de /settings tal cual lo compone main.py, sin servidor web."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.database import Base
+    from app.main import settings_page
+    from app.models import User
+
+    rl.STATUS.set("idle", "")  # ni «open» ni «checking»: el estado normal del panel
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    user = User(username="yo", password_hash="x")
+    db.add(user)
+    db.commit()
+
+    if docker:
+        monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "1")
+    else:
+        monkeypatch.delenv("NEWSPHOTOSTALKER_DOCKER", raising=False)
+
+    request = SimpleNamespace(url=SimpleNamespace(path="/settings"))
+    return settings_page(request=request, db=db, user=user).body.decode()
+
+
+def test_en_docker_el_panel_no_ofrece_el_boton_y_da_la_orden(monkeypatch):
+    html = _html_ajustes(monkeypatch, docker=True)
+    assert 'action="/reuters/login"' not in html
+    assert "sh deploy/docker/login_novnc.sh" in html
+
+
+def test_fuera_de_docker_el_panel_ofrece_el_boton_y_no_la_orden(monkeypatch):
+    html = _html_ajustes(monkeypatch, docker=False)
+    assert 'action="/reuters/login"' in html
+    assert "sh deploy/docker/login_novnc.sh" not in html
+
+
+def test_el_script_del_login_novnc_es_sh_valido():
+    """``sh -n`` sin errores: es el punto de entrada del login en un servidor."""
+    import shutil
+
+    ruta = Path(__file__).resolve().parent.parent / "deploy" / "docker" / "login_novnc.sh"
+    sh = shutil.which("sh")
+    if sh is None:
+        pytest.skip("no hay sh en este sistema")
+    salida = subprocess.run([sh, "-n", str(ruta)], capture_output=True, text=True)
+    assert salida.returncode == 0, salida.stderr
+
+
+def test_el_script_del_login_novnc_exige_config_local(tmp_path):
+    """Sin config.local.yaml el script lo dice y sale, en vez de dejar que docker
+    falle con un «bind mount» críptico. Se copia a un proyecto vacío para no
+    tocar el real."""
+    import shutil
+
+    sh = shutil.which("sh")
+    if sh is None:
+        pytest.skip("no hay sh en este sistema")
+
+    real = Path(__file__).resolve().parent.parent / "deploy" / "docker" / "login_novnc.sh"
+    script = tmp_path / "deploy" / "docker" / "login_novnc.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
+
+    salida = subprocess.run([sh, script.as_posix()], capture_output=True, text=True)
+    assert salida.returncode != 0
+    assert "config.local.yaml" in salida.stderr
+    assert "config.example.yaml" in salida.stderr
+
+
+def test_el_script_pone_al_dia_la_base_y_usa_el_puerto():
+    """La imagen noVNC se construye SOBRE newsphotostalker:latest, así que el
+    script pone al día la base antes, y el 6080 sale de una sola variable."""
+    ruta = Path(__file__).resolve().parent.parent / "deploy" / "docker" / "login_novnc.sh"
+    texto = ruta.read_text(encoding="utf-8")
+    assert "PUERTO=6080" in texto
+    assert texto.count("$PUERTO") >= 2
+    assert texto.index("docker compose build") < texto.index("newsphotostalker-vnc")

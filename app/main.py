@@ -530,7 +530,7 @@ def settings_page(
         }
     from .ingest.keepalive import hay_sesion_guardada
     from .ingest.live_base import browser_summary
-    from .ingest.reuters_login import STATUS as reuters_login_status
+    from .ingest.reuters_login import STATUS as reuters_login_status, en_docker
 
     return templates.TemplateResponse(
         "settings.html",
@@ -548,6 +548,9 @@ def settings_page(
             reuters_login=reuters_login_status,
             # Qué navegador conducirá Reuters ("" si no hay ninguno usable).
             browser_name=browser_summary(),
+            # Dentro de un contenedor no hay pantalla: el panel cambia el botón
+            # del login por la orden de noVNC.
+            en_docker=en_docker(),
             # Resultado de exportar/importar la sesión, si se acaba de intentar.
             sesion_msg=sesion,
             data_dir=str(settings.data_dir),

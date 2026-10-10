@@ -90,13 +90,12 @@ class ReutersAdapter(LiveAdapter):
         # Reuters» (login_reuters.bat / python -m scripts.login_reuters), que abre
         # un navegador normal y deja que un humano resuelva el acceso. Sin sesión
         # viva, la búsqueda falla limpiamente y se pide el login manual.
+        from .reuters_login import instrucciones_login  # aquí dentro: ciclo de imports
+
         raise SinSesionError(
             f"no hay sesión de Reuters viva{self._coletilla_duracion()}. "
-            "Entra a mano una vez desde «ajustes → iniciar sesión en Reuters» "
-            "(login_reuters.bat / python -m scripts.login_reuters): se abre una "
-            "ventana del navegador, resuelves el acceso y la sesión queda guardada "
-            "en el perfil. El login no se automatiza: Reuters bloquea la cuenta si "
-            "se intenta."
+            f"{instrucciones_login()} El login no se automatiza: Reuters "
+            "bloquea la cuenta si se intenta."
         )
 
     def _coletilla_duracion(self) -> str:
@@ -244,12 +243,12 @@ class ReutersAdapter(LiveAdapter):
             # Lo mismo que ve login() al abrir, pero visto desde la búsqueda:
             # Reuters redirige EN SERVIDOR al login. No se reintenta (SinSesionError
             # ya lo dice), porque la sesión no va a aparecer sola.
+            from .reuters_login import instrucciones_login  # aquí dentro: ciclo de imports
+
             return SinSesionError(
                 "Reuters mandó la búsqueda al login: la sesión ha caducado"
-                f"{self._coletilla_duracion()}. Entra a mano desde «ajustes → "
-                "iniciar sesión en Reuters» (login_reuters.bat / python -m "
-                "scripts.login_reuters). El login no se automatiza: Reuters "
-                "bloquea la cuenta si se intenta."
+                f"{self._coletilla_duracion()}. {instrucciones_login()} "
+                "El login no se automatiza: Reuters bloquea la cuenta si se intenta."
             )
 
         if estado == "challenge":

@@ -171,6 +171,10 @@ and Linux one is bundled, in case you have none.
 settings. What travels is a small file
 with the session already decrypted, so it works across Windows, macOS and Linux.
 
+**On a Docker server**, sign in from the server itself with noVNC:
+`sh deploy/docker/login_novnc.sh` builds the image, stops the service, prints a
+`http://<server>:6080/vnc.html` address and restarts the service when you are done.
+
 ---
 
 ## Under the hood

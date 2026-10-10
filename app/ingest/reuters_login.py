@@ -21,6 +21,7 @@ macOS y Linux (con pantalla). Sin pantalla, se trae la sesión con exportar/impo
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import threading
 import time
@@ -102,6 +103,36 @@ class LoginStatus:
 
 
 STATUS = LoginStatus()
+
+
+def en_docker() -> bool:
+    """¿Corremos dentro de un contenedor? Lo marca el Dockerfile.
+
+    Dentro no hay pantalla, así que el botón del panel no puede abrir ventana:
+    el panel y los avisos tienen que mandar al login por noVNC.
+    """
+    return os.environ.get("NEWSPHOTOSTALKER_DOCKER") == "1"
+
+
+def instrucciones_login() -> str:
+    """Qué tiene que hacer un humano para (re)hacer la sesión de Reuters.
+
+    Fuera de Docker, el navegador normal del sistema desde «ajustes». Dentro,
+    no hay dónde abrirlo: se levanta el escritorio virtual y se entra por noVNC
+    con ``deploy/docker/login_novnc.sh``.
+    """
+    if en_docker():
+        return (
+            "Rehazla por noVNC: en el servidor, desde la carpeta del programa, "
+            "sh deploy/docker/login_novnc.sh; abre la dirección que imprime, "
+            "entra en Reuters y pulsa Intro en esa terminal."
+        )
+    return (
+        "Entra a mano una vez desde «ajustes → iniciar sesión en Reuters» "
+        "(login_reuters.bat / python -m scripts.login_reuters): se abre una "
+        "ventana del navegador, resuelves el acceso y la sesión queda guardada "
+        "en el perfil."
+    )
 
 
 def _profile_dir(settings) -> Path:

@@ -18,6 +18,11 @@ RUN apt-get update \
  && apt-get update && apt-get install -y --no-install-recommends google-chrome-stable \
  && rm -rf /var/lib/apt/lists/*
 
+# Marca de que corremos en un contenedor: sin pantalla, el panel cambia el botón
+# del login de Reuters por la orden de noVNC (ver app/ingest/reuters_login.py).
+# La imagen noVNC hereda esta variable, así que su login sigue funcionando.
+ENV NEWSPHOTOSTALKER_DOCKER=1
+
 WORKDIR /srv/app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --break-system-packages -r requirements.txt \

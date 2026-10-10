@@ -284,3 +284,26 @@ def test_login_sin_sesion_dice_cuanto_aguanto(tmp_path):
 
     assert "aguantó" in str(e.value) and "días" in str(e.value)
     assert "no se automatiza" in str(e.value)
+
+
+def test_login_en_docker_remite_a_novnc(tmp_path, monkeypatch):
+    """Dentro de un contenedor el navegador del sistema no tiene pantalla: la
+    instrucción tiene que ser la del script noVNC, no el botón del panel."""
+    monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "1")
+    ad = _adaptador(tmp_path, url=URL_LOGIN, html=LOGIN_CON_CAPTCHA)
+
+    with pytest.raises(SinSesionError) as e:
+        ad.login()
+
+    assert "sh deploy/docker/login_novnc.sh" in str(e.value)
+    assert "no se automatiza" in str(e.value)
+
+
+def test_busqueda_sin_sesion_en_docker_remite_a_novnc(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "1")
+    ad = _adaptador(tmp_path, url=URL_LOGIN, html=LOGIN_CON_CAPTCHA)
+
+    with pytest.raises(SinSesionError) as e:
+        _busca(ad)
+
+    assert "sh deploy/docker/login_novnc.sh" in str(e.value)

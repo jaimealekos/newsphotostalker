@@ -49,6 +49,7 @@ from .. import alerts
 from .._vendor.webstalker import schedule
 from ..config import get_settings
 from . import cookies_auth
+from .reuters_login import instrucciones_login
 from .runner import _RUN_LOCK
 
 log = logging.getLogger("keepalive")
@@ -376,11 +377,8 @@ def _keepalive_locked(settings, cred) -> None:
                 f"El keep-alive ha encontrado la sesión de Reuters caída. {duracion}"
                 "Mientras no la rehagas, las búsquedas de Reuters no traerán nada.\n\n"
                 + (f"{resumen}\n\n" if resumen else "")
-                + "Entra a mano una vez desde «ajustes → iniciar sesión en Reuters» "
-                "(login_reuters.bat / python -m scripts.login_reuters): se abre una "
-                "ventana del navegador, resuelves el acceso y la sesión queda "
-                "guardada en el perfil.\n\n"
-                "El login no se automatiza a propósito: Reuters cuenta cada intento "
+                + f"{instrucciones_login()}\n\n"
+                + "El login no se automatiza a propósito: Reuters cuenta cada intento "
                 "fallido contra su muro y bloquea la cuenta por IP."
             ),
         )

@@ -258,6 +258,21 @@ huella de un navegador conducido por software y planta un CAPTCHA que se atasca;
 navegador humano normal, sobre un perfil aparte de la app, lo pasa. Ese es el único
 momento en que verás una ventana: las búsquedas van en headless y no abren nada.
 
+### En un servidor con Docker (sin pantalla)
+
+Dentro de un contenedor el botón del panel no sirve —no hay pantalla—, así que el
+login se hace por **noVNC**. Desde el servidor, en la carpeta del programa:
+
+```bash
+sh deploy/docker/login_novnc.sh
+```
+
+El script construye la imagen, **para el servicio** (una sola instancia de
+navegador sobre el perfil a la vez) e imprime una dirección como
+`http://<servidor>:6080/vnc.html`. Ábrela en tu navegador, entra en Reuters hasta
+ver tu panel y pulsa **Intro** en esa terminal: la sesión se comprueba y se guarda
+sola. Al salir, **el servicio vuelve solo** (también con error o Ctrl+C).
+
 ### Si DataDome te bloquea («acceso restringido temporalmente»)
 
 DataDome también mira la **reputación de la IP**. Si desde tu red se ha golpeado
@@ -273,8 +288,9 @@ Consejos:
 
 - Deja `playwright.executable_path` en `null`: en Windows la app coge sola el
   **Google Chrome** o el **Edge** instalado.
-- En un **servidor sin pantalla** no hay dónde abrir la ventana; usa el traspaso
-  de sesión desde un equipo con pantalla (*exportar* / *importar*).
+- En un **servidor sin pantalla** con Docker, el login va por noVNC
+  (`sh deploy/docker/login_novnc.sh`). Sin Docker no hay dónde abrir la ventana:
+  usa el traspaso de sesión desde un equipo con pantalla (*exportar* / *importar*).
 
 ## Modo mock vs live
 
