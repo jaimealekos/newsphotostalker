@@ -91,6 +91,23 @@ class QuietHours:
             return start_today - timedelta(days=1)
         return start_today
 
+    def end_before(self, moment: datetime) -> datetime:
+        """Instante en que terminó la última franja anterior a `moment`.
+
+        `moment` debe estar fuera de la franja; justo en el fin devuelve ese mismo
+        instante. Conserva la zona de `moment` y deja segundos y microsegundos a cero.
+        """
+        if self.contains(moment):
+            raise ValueError(
+                f"{moment} está dentro de la franja {self.start}-{self.end}"
+            )
+        end_today = moment.replace(
+            hour=self.end.hour, minute=self.end.minute, second=0, microsecond=0
+        )
+        if moment.time() >= self.end:
+            return end_today
+        return end_today - timedelta(days=1)
+
     def postpone(self, target: datetime) -> datetime:
         """Mueve `target` al fin de cada franja de silencio que lo contenga."""
         crossed = 0
