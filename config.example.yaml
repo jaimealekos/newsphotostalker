@@ -31,6 +31,8 @@ refresh_jitter_minutes: 20
 # una búsqueda real: eso renueva el token (no solo la cookie de datadome) y es lo
 # que hace que la sesión dure y no haya que re-loguear a mano tan seguido. Debe ir
 # por debajo de la vida del token (~24 h), así que 60 min sobra. 0 = desactivado.
+# También marca el retraso máximo del aviso de sesión caducada: solo sale si dos
+# pasadas seguidas la ven caída, para no dar falsas alarmas.
 reuters_keepalive_minutes: 60
 
 agencies:

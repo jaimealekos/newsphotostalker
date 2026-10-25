@@ -74,6 +74,11 @@ CLAVE_SESION = "reuters-sesion"
 #: Dos, para que un retraso puntual o un reinicio no disparen nada.
 INTERVALOS_DE_GRACIA = 2
 
+#: Cuántos intervalos del keep-alive vale una sospecha de sesión caída. Pasado
+#: ese plazo es un resto viejo y se ignora; mientras la caída siga, cada aviso
+#: la refresca para que no alterne entre «sospecha» y «aviso».
+TICKS_VIGENCIA_SOSPECHA = 2
+
 
 # --- señal de vida, y quién la vigila ---------------------------------------
 #
@@ -109,6 +114,80 @@ def ultima_senal(settings) -> datetime | None:
         return datetime.fromisoformat(dato) if dato else None
     except (OSError, ValueError, AttributeError):
         return None
+
+
+# --- sospecha de sesión caída: un tick no basta ------------------------------
+#
+# El 24-10-2026 a las 07:00 UTC saltaron los dos correos de sesión caída y la
+# sesión estaba viva: en un minuto, 3 de 7 aperturas vieron el login (o el
+# servidor de auth) tras 3-4 s, y las demás iban bien. El adaptador ya confirma
+# en la propia página; lo que falta es que el AVISO tampoco salga con un solo
+# tick: una caída confirmada aquí es solo una sospecha hasta que el tick
+# siguiente la vuelve a ver caída. El retraso máximo del aviso es un intervalo.
+
+
+def _ruta_sospecha(settings) -> Path:
+    return Path(settings.data_dir) / "reuters_sospecha.json"
+
+
+def anota_sospecha(settings, url: str | None) -> bool:
+    """Anota una caída SIN confirmar todavía, para que el tick siguiente decida.
+
+    Devuelve False si no se pudo escribir: sin sitio donde anotar, esperar al
+    próximo tick sería callar una caída real para siempre, y quien llama avisa
+    ya.
+    """
+    desde = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        ruta = _ruta_sospecha(settings)
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_text(json.dumps({"desde": desde, "url": url}, indent=2))
+        return True
+    except (OSError, AttributeError, TypeError) as exc:  # noqa: BLE001 - la sospecha es un extra
+        log.warning("no se pudo anotar la sospecha de sesión caída: %s", exc)
+        return False
+
+
+def sospecha_pendiente(settings) -> dict | None:
+    """La sospecha VIGENTE (``{"desde": ..., "url": ...}``), o None.
+
+    Un fichero corrupto o sin fecha cuenta como sin sospecha: no hay que
+    inventarse una caída a medias. Y una sospecha más vieja que dos intervalos
+    del keep-alive también se ignora: si nadie la volvió a ver caída, es un
+    resto de hace días y no puede hacer saltar el aviso de hoy.
+    """
+    try:
+        dato = json.loads(_ruta_sospecha(settings).read_text())
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+    if not isinstance(dato, dict) or not dato.get("desde"):
+        return None
+    try:
+        desde = datetime.fromisoformat(dato["desde"])
+    except (TypeError, ValueError):
+        return None
+    if desde.tzinfo is None:
+        desde = desde.replace(tzinfo=timezone.utc)
+    minutos = getattr(settings, "reuters_keepalive_minutes", None) or 60
+    if datetime.now(timezone.utc) - desde > timedelta(
+        minutes=minutos * TICKS_VIGENCIA_SOSPECHA
+    ):
+        return None
+    return dato
+
+
+def descarta_sospecha(settings, motivo: str) -> None:
+    """Borra la sospecha: algo ha demostrado que la sesión sigue viva."""
+    pendiente = sospecha_pendiente(settings)
+    if pendiente is not None:
+        log.info(
+            "falsa caída descartada (%s): la sesión seguía viva (vista en %s a las %s)",
+            motivo, pendiente.get("url"), pendiente.get("desde"),
+        )
+    try:
+        _ruta_sospecha(settings).unlink(missing_ok=True)
+    except (OSError, AttributeError, TypeError) as exc:  # noqa: BLE001 - la sospecha es un extra
+        log.warning("no se pudo borrar la sospecha de sesión caída: %s", exc)
 
 
 def revisa_atraso(settings=None) -> bool:
@@ -240,6 +319,7 @@ def sesion_ejercitada(settings, agency: str, ok: bool) -> None:
     if agency == "reuters" and ok:
         marca_senal(settings, motivo="búsqueda real")
         alerts.vigila(settings, CLAVE_SESION, True, "", "")
+        descarta_sospecha(settings, motivo="búsqueda real")
 
 
 def keepalive_reuters() -> None:
@@ -286,6 +366,9 @@ def _keepalive_locked(settings, cred) -> None:
         # DataDome sirve su challenge en la misma URL, así que mirar solo la URL
         # tomaba un muro transitorio por una sesión sana y anotaba éxito falso.
         estado = adapter.estado_sesion()
+        # La búsqueda de calentamiento puede caer en el login; su
+        # ``_sin_tarjetas`` ya confirmó la caída y no hay que repetirlo.
+        ya_confirmada = False
 
         if estado == "viva":
             # Una BÚSQUEDA real (no un simple scroll) es lo que de verdad alarga
@@ -297,6 +380,9 @@ def _keepalive_locked(settings, cred) -> None:
             try:
                 adapter.search(kind="text", query=WARM_QUERY, since=None, limit=1)
             except Exception as exc:  # noqa: BLE001
+                from .live_base import SinSesionError  # aquí dentro: evita el ciclo
+
+                ya_confirmada = isinstance(exc, SinSesionError)
                 # Que la búsqueda tropiece puede ser el muro apareciendo a mitad,
                 # o la sesión cayéndose en la propia URL de búsqueda (search() ya
                 # lo clasifica y lanza SinSesionError cuando Reuters la manda al
@@ -312,6 +398,20 @@ def _keepalive_locked(settings, cred) -> None:
                     estado = "viva"
                 if estado == "viva":
                     log.info("keepalive: la búsqueda de calentamiento no rindió (%s)", exc)
+
+        # La caída vista aquí es solo una SOSPECHA hasta que el adaptador la
+        # confirma en la propia página: al renovar el token la web pasa un
+        # momento por el login y vuelve sola, y un solo vistazo mandaba a un
+        # humano a rehacer una sesión viva (24-10-2026). Si vuelve, se
+        # reclasifica: puede haber vuelto a una página con el muro de DataDome,
+        # que es su propia rama y no un «viva» falso.
+        if estado == "caida" and not ya_confirmada:
+            if not adapter.confirma_caida():
+                try:
+                    estado = adapter.estado_sesion()
+                except Exception as exc:  # noqa: BLE001 - el clasificador nunca manda el desenlace
+                    log.warning("keepalive: no se pudo reclasificar la caída (%s)", exc)
+                    estado = "viva"
 
         # Rastro de las cookies de acceso de auth.thomsonreuters.com, ya con el
         # estado FINAL: cuando la sesión muera, el aviso podrá decir con datos
@@ -338,6 +438,7 @@ def _keepalive_locked(settings, cred) -> None:
             # acababa acusando al planificador de algo que no había pasado.
             marca_senal(settings)
             alerts.vigila(settings, CLAVE_SESION, True, "", "")
+            descarta_sospecha(settings, motivo="keep-alive")
             log.info("keepalive: sesión Reuters viva")
             return
 
@@ -358,15 +459,49 @@ def _keepalive_locked(settings, cred) -> None:
         # iniciar sesión en Reuters». Aquí solo se avisa, por el canal de la
         # SESIÓN y diciendo cuántos días aguantó, que es el dato que calibra
         # cuándo conviene avisar por adelantado.
+        url_vista = getattr(adapter, "url_caida", None)
+        sospecha = sospecha_pendiente(settings)
+        if sospecha is None:
+            # Primer tick caído: todavía es solo una SOSPECHA. Un vistazo no
+            # basta —el 24-10-2026 se avisó dos veces con la sesión viva—, así
+            # que el aviso espera a que el tick siguiente la vuelva a ver caída.
+            if anota_sospecha(settings, url_vista):
+                marca_senal(settings, motivo="sospecha de sesión caída")
+                log.warning(
+                    "keepalive: sospecha de sesión caída (vista en %s); se confirma en el próximo tick",
+                    url_vista,
+                )
+                return
+            # Sin sitio donde anotar la sospecha, esperar otro tick sería callar
+            # una caída real para siempre: se avisa ya.
+            log.warning(
+                "keepalive: no se pudo anotar la sospecha de sesión caída; "
+                "se avisa sin esperar al próximo tick"
+            )
+
+        # Mientras la caída siga, cada aviso refresca la sospecha: si no, a los
+        # dos intervalos caducaría y el tick siguiente volvería a decir
+        # «sospecha» de una caída que ya se avisó.
+        anota_sospecha(settings, url_vista)
+
         marca_senal(settings, motivo="sesión caída")  # el keep-alive corrió; otra cosa es lo que encontró
         edad = dias_desde_login_humano(settings)
         duracion = f"La sesión aguantó {edad:.1f} días. " if edad is not None else ""
         # El rastro de cookies añade el DATO que falta para diagnosticar: cuándo
         # se vio la última renovación frente a la última comprobación.
         resumen = cookies_auth.resumen(settings)
+        prueba = ""
+        if sospecha is not None:
+            prueba = (
+                f"La sospecha venía de las {sospecha.get('desde')} "
+                f"(vista en {sospecha.get('url')}); el tick siguiente la ha "
+                f"confirmado (vista en {url_vista}). "
+            )
+        elif url_vista:
+            prueba = f"Vista en {url_vista}. "
         log.warning(
-            "keepalive: sesión de Reuters caída; hace falta login manual. %s%s",
-            duracion, f" {resumen}" if resumen else "",
+            "keepalive: sesión de Reuters caída; hace falta login manual. %s%s%s",
+            duracion, prueba, f" {resumen}" if resumen else "",
         )
         alerts.vigila(
             settings,
@@ -375,7 +510,8 @@ def _keepalive_locked(settings, cred) -> None:
             "[newsphotostalker] la sesión de Reuters ha caducado",
             (
                 f"El keep-alive ha encontrado la sesión de Reuters caída. {duracion}"
-                "Mientras no la rehagas, las búsquedas de Reuters no traerán nada.\n\n"
+                + prueba
+                + "Mientras no la rehagas, las búsquedas de Reuters no traerán nada.\n\n"
                 + (f"{resumen}\n\n" if resumen else "")
                 + f"{instrucciones_login()}\n\n"
                 + "El login no se automatiza a propósito: Reuters cuenta cada intento "

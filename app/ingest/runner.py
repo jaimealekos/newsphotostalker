@@ -91,6 +91,10 @@ class RunResult:
     found: int = 0
     message: str = ""
     errors: list[str] = field(default_factory=list)
+    #: El fallo final fue un ``SinSesionError`` (la sesión, no la búsqueda).
+    #: Sirve para que el lote lo deseche si otra búsqueda de la MISMA agencia
+    #: salió bien: la sesión es de toda la agencia.
+    sin_sesion: bool = False
 
 
 def run_search(
@@ -293,9 +297,12 @@ def _run_search_locked(search_id: int, limit: int, since, page_cap, avisa: bool 
         try:
             con_reintento(_una_pasada, f"{agency}/{query}")
         except Exception as exc:  # noqa: BLE001
+            from .live_base import SinSesionError  # aquí dentro: evita el ciclo
+
             result.status = "error"
             result.message = f"{type(exc).__name__}: {exc}"
             result.errors.append(traceback.format_exc(limit=3))
+            result.sin_sesion = isinstance(exc, SinSesionError)
             if es_http:
                 bloqueada_hasta = _registra_si_bloqueo(agency, exc)
                 if bloqueada_hasta is not None:
@@ -461,6 +468,18 @@ def _avisa_del_lote(resultados: list[tuple[str, RunResult]]) -> None:
         if not suyos:
             continue
         fallidas = [r for r in suyos if r.status == "error"]
+        if any(r.status != "error" for r in suyos):
+            # La sesión es de TODA la agencia: no puede estar muerta y servir
+            # otra búsqueda en el mismo lote. Si una salió bien, las que
+            # achacaron el fallo a la sesión quedan desmentidas y no cuentan.
+            sin_sesion = [r for r in fallidas if r.sin_sesion]
+            if sin_sesion:
+                fallidas = [r for r in fallidas if not r.sin_sesion]
+                log.info(
+                    "%s: %d búsqueda(s) sin sesión descartadas del veredicto; "
+                    "otra del lote salió bien con la misma sesión",
+                    agency, len(sin_sesion),
+                )
         try:
             alerts.record_run(
                 settings, agency, not fallidas,

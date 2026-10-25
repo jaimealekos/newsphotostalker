@@ -46,7 +46,7 @@ import json
 import re
 import unicodedata
 from datetime import datetime, timezone
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit, urlunsplit
 
 from dateutil import parser as dateparser
 
@@ -55,9 +55,23 @@ from .live_base import LiveAdapter, LiveAdapterError, SinSesionError
 
 AGENCY = "reuters"
 
+#: Página de inicio con sesión; es a donde se recarga para confirmar una caída.
+ALL_URL = "https://www.reutersconnect.com/all"
+
 # Web nueva (Next.js, 01-10-2026): búsqueda solo de fotos, texto libre y orden
 # más reciente primero. La query va con quote_plus, no con quote.
 SEARCH_URL = "https://www.reutersconnect.com/app/feed/pictures?query={q}"
+
+#: Cuánto se espera a que una redirección por el login o el servidor de auth
+#: vuelva sola a Reuters Connect. Pasado ese plazo se recarga a mano.
+ESPERA_REDIRECCION_MS = 15000
+
+#: La misma espera que usa :meth:`ReutersAdapter.login` tras cargar la página.
+ESPERA_TRAS_RECARGA_MS = 4000
+
+#: Grano del bucle que vigila la redirección: cada cuánto se vuelve a mirar la
+#: URL mientras el login/auth devuelve la página sola.
+PASO_ESPERA_REDIRECCION_MS = 250
 
 CARD = '[data-testid="feed-asset-card"]'
 # Botón de paginar: texto visible exacto «Load more». Las tandas se AÑADEN (la
@@ -74,12 +88,26 @@ class ReutersAdapter(LiveAdapter):
     agency = AGENCY
     requires_login = True
 
+    def __init__(self, settings, credentials):
+        super().__init__(settings, credentials)
+        #: Última URL de login/auth vista al confirmar una caída, sin query. La
+        #: lleva el aviso para poder distinguir la caída real del paso fugaz por
+        #: el servidor de auth (24-10-2026: dos avisos con la sesión viva).
+        self.url_caida: str | None = None
+
     def login(self) -> None:
         page = self.page
-        page.goto("https://www.reutersconnect.com/all", wait_until="domcontentloaded")
-        page.wait_for_timeout(4000)
+        page.goto(ALL_URL, wait_until="domcontentloaded")
+        page.wait_for_timeout(ESPERA_TRAS_RECARGA_MS)
         # ¿Ya hay sesión en el perfil persistente? Es el caso normal.
         if self._looks_logged_in():
+            return
+
+        # La web pasa un momento por el login o por auth.thomsonreuters.com al
+        # renovar el token. Antes de dar la sesión por muerta se le da tiempo a
+        # volver sola, y si no vuelve se recarga la home: un solo vistazo no
+        # basta para mandar a un humano a rehacer el login (24-10-2026).
+        if not self.confirma_caida():
             return
 
         # A partir de aquí NO se automatiza el login, nunca. Reuters contabiliza
@@ -94,6 +122,7 @@ class ReutersAdapter(LiveAdapter):
 
         raise SinSesionError(
             f"no hay sesión de Reuters viva{self._coletilla_duracion()}. "
+            f"Vista en {self.url_caida}. "
             f"{instrucciones_login()} El login no se automatiza: Reuters "
             "bloquea la cuenta si se intenta."
         )
@@ -115,6 +144,44 @@ class ReutersAdapter(LiveAdapter):
 
     def _looks_logged_in(self) -> bool:
         return "/login" not in self.page.url and "auth.thomsonreuters.com" not in self.page.url
+
+    def confirma_caida(self) -> bool:
+        """Confirma en la propia página que la sesión está caída de verdad.
+
+        Se llama SOLO cuando :meth:`estado_sesion` acaba de dar ``"caida"``.
+        Reuters pasa un momento por el login o por el servidor de auth al
+        renovar el token, y un solo vistazo tomaba ese tránsito por una sesión
+        muerta: el 24-10-2026 saltaron dos avisos con la sesión viva. Aquí se
+        espera a que vuelva sola; si no vuelve, se recarga la home y se vuelve a
+        clasificar.
+
+        True = caída confirmada; False = la sesión seguía viva. Sirve igual para
+        ``login()`` (¿lanzo el error o vuelvo?) y para ``_sin_tarjetas()``.
+        """
+        page = self.page
+        try:
+            self.url_caida = _url_sin_query(page.url)
+            if self._espera_redireccion():
+                return False
+            page.goto(ALL_URL, wait_until="domcontentloaded")
+            page.wait_for_timeout(ESPERA_TRAS_RECARGA_MS)
+            if self.estado_sesion() != "caida":
+                return False
+            # Sigue en el login: la URL que se lleva el aviso es esta última.
+            self.url_caida = _url_sin_query(page.url)
+            return True
+        except Exception as exc:  # noqa: BLE001 - sin diagnóstico no se inventa vida
+            log.warning("Reuters: no se pudo confirmar la caída de la sesión: %s", exc)
+            return True
+
+    def _espera_redireccion(self) -> bool:
+        """True si la página vuelve sola a una URL con sesión dentro del plazo."""
+        vueltas = max(1, ESPERA_REDIRECCION_MS // PASO_ESPERA_REDIRECCION_MS)
+        for _ in range(vueltas):
+            if self._looks_logged_in():
+                return True
+            self.page.wait_for_timeout(PASO_ESPERA_REDIRECCION_MS)
+        return self._looks_logged_in()
 
     def _datadome_challenge(self) -> bool:
         """True si la página actual lleva el CAPTCHA de DataDome.
@@ -241,13 +308,22 @@ class ReutersAdapter(LiveAdapter):
 
         if estado == "caida":
             # Lo mismo que ve login() al abrir, pero visto desde la búsqueda:
-            # Reuters redirige EN SERVIDOR al login. No se reintenta (SinSesionError
-            # ya lo dice), porque la sesión no va a aparecer sola.
+            # Reuters redirige EN SERVIDOR al login. Antes de darla por muerta se
+            # confirma en la página: al renovar el token la web pasa un momento
+            # por el login y vuelve sola (24-10-2026).
+            if not self.confirma_caida():
+                return LiveAdapterError(
+                    f"Reuters pasó un momento por el login y volvió, pero la "
+                    f"búsqueda ({url}) no llegó a pintar tarjetas. "
+                    f"Vista en {self.url_caida}. El reintento puede pasarlo."
+                )
+
             from .reuters_login import instrucciones_login  # aquí dentro: ciclo de imports
 
             return SinSesionError(
                 "Reuters mandó la búsqueda al login: la sesión ha caducado"
-                f"{self._coletilla_duracion()}. {instrucciones_login()} "
+                f"{self._coletilla_duracion()}. Vista en {self.url_caida}. "
+                f"{instrucciones_login()} "
                 "El login no se automatiza: Reuters bloquea la cuenta si se intenta."
             )
 
@@ -341,6 +417,15 @@ class ReutersAdapter(LiveAdapter):
             a.captured_at is not None and _aware(a.captured_at) <= since_aware
             for a in collected.values()
         )
+
+
+def _url_sin_query(url: str | None) -> str | None:
+    """``esquema://host/ruta``: la query del servidor de auth lleva estado y no
+    se guarda en el aviso."""
+    partes = urlsplit(url or "")
+    if not partes.scheme or not partes.netloc:
+        return url
+    return urlunsplit((partes.scheme, partes.netloc, partes.path, "", ""))
 
 
 def _recorte(texto: str | None, limite: int = 150) -> str:

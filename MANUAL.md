@@ -355,7 +355,13 @@ Puedes apuntarlo a cualquier flujo que reenvíe por email. Avisan tres cosas:
   el aviso dice cuántos días aguantó la sesión. No pasa por el filtro
   `alerts.agencies` a propósito: no cuenta una avería del servicio, sino que
   hace falta una persona. Una sesión muerta del todo puede producir este correo
-  Y el de la agencia, cada uno una sola vez.
+  Y el de la agencia, cada uno una sola vez. Para no dar falsas alarmas, una
+  caída vista se confirma antes de avisar: se espera a que la página vuelva sola
+  del login, se recarga y se mira otra vez, y aun así el correo sale solo si el
+  keep-alive la ve caída en dos pasadas seguidas (como mucho, un intervalo de
+  retraso). Si una búsqueda de Reuters sale bien en el mismo refresco, los
+  fallos de «no hay sesión» de sus hermanas no cuentan contra la agencia: la
+  sesión es una sola y acaba de demostrar que está viva.
 - **El keep-alive no da señales de vida** — el programa ha dejado de ejercitar
   la sesión (planificador caído, navegador que no arranca). Tampoco pasa por el
   filtro.

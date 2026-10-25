@@ -45,14 +45,18 @@ class _Page:
 class FakeAdapter:
     """Adaptador de Reuters de pega: ni navegador, ni red."""
 
-    def __init__(self, *, logged_in, challenge=False, search_boom=None, open_boom=None):
+    def __init__(
+        self, *, logged_in, challenge=False, search_boom=None, open_boom=None, confirma=True
+    ):
         self._logged_in = logged_in
         self._challenge = challenge
         self._search_boom = search_boom  # excepción que lanza search(), si alguna
         self._open_boom = open_boom      # ídem para open(): el keep-alive reventado
+        self._confirma = confirma        # si la caída se confirma en la página
         self.requires_login = True
         self.searched = None
         self.closed = False
+        self.url_caida = None
         self._page = _Page()
 
     def open(self):
@@ -77,6 +81,13 @@ class FakeAdapter:
         if self._challenge:
             return "challenge"
         return "viva"
+
+    def confirma_caida(self):
+        if not self._confirma:
+            self._logged_in = True  # Reuters pasó un momento por el login y volvió
+            return False
+        self.url_caida = "https://www.reutersconnect.com/login"
+        return True
 
     def search(self, **kw):
         self.searched = kw
@@ -110,6 +121,12 @@ def _engancha(monkeypatch, fake):
     return runs, senales, avisos
 
 
+def _dos_ticks(settings, cred=None):
+    """Dos ticks seguidos: la caída es sospecha en el primero y aviso en el segundo."""
+    keepalive._keepalive_locked(settings, cred or SimpleNamespace())
+    keepalive._keepalive_locked(settings, cred or SimpleNamespace())
+
+
 def test_keepalive_renueva_con_una_busqueda(monkeypatch):
     """Con sesión viva hace una búsqueda ligera —lo que renueva el token—."""
     fake = FakeAdapter(logged_in=True)
@@ -141,7 +158,7 @@ def test_challenge_no_es_exito_aunque_la_url_enganie(monkeypatch):
     assert fake.closed
 
 
-def test_en_el_login_el_muro_no_disfraza_la_caida(monkeypatch):
+def test_en_el_login_el_muro_no_disfraza_la_caida(tmp_path, monkeypatch):
     """La página de login puede venir con el captcha de DataDome ENCIMA
     (visto en vivo, 08-2026). Eso no la vuelve un muro transitorio: si Reuters
     te mandó al login, la sesión no está, y hay que avisar — «challenge» aquí
@@ -149,11 +166,11 @@ def test_en_el_login_el_muro_no_disfraza_la_caida(monkeypatch):
     fake = FakeAdapter(logged_in=False, challenge=True)
     runs, senales, avisos = _engancha(monkeypatch, fake)
 
-    keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+    _dos_ticks(SimpleNamespace(data_dir=tmp_path))
 
     assert runs == []
     assert [a[:2] for a in avisos] == [("reuters-sesion", False)]
-    assert senales == ["sesión caída"]
+    assert senales == ["sospecha de sesión caída", "sesión caída"]
     assert fake.closed
 
 
@@ -171,7 +188,7 @@ def test_busqueda_que_tropieza_sin_muro_sigue_siendo_sesion_viva(monkeypatch):
     assert senales == ["ok"]
 
 
-def test_busqueda_que_ve_el_login_es_sesion_CAIDA(monkeypatch):
+def test_busqueda_que_ve_el_login_es_sesion_CAIDA(tmp_path, monkeypatch):
     """La búsqueda de calentamiento ya clasifica: cuando Reuters la manda al
     login lanza SinSesionError. Reclasificar entonces con la sonda del captcha a
     secas etiquetaba «challenge» —el login de Reuters llega con el captcha
@@ -190,11 +207,11 @@ def test_busqueda_que_ve_el_login_es_sesion_CAIDA(monkeypatch):
         raise SinSesionError("Reuters mandó la búsqueda al login")
 
     fake.search = _al_login
-    keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+    _dos_ticks(SimpleNamespace(data_dir=tmp_path))
 
     assert runs == []
     assert [a[:2] for a in avisos] == [("reuters-sesion", False)]
-    assert senales == ["sesión caída"]
+    assert senales == ["sospecha de sesión caída", "sesión caída"]
 
 
 def test_busqueda_que_tropieza_POR_el_muro_se_reclasifica(monkeypatch):
@@ -216,16 +233,17 @@ def test_busqueda_que_tropieza_POR_el_muro_se_reclasifica(monkeypatch):
     assert senales == ["challenge de DataDome"]
 
 
-def test_sesion_muerta_de_verdad_avisa(monkeypatch):
+def test_sesion_muerta_de_verdad_avisa(tmp_path, monkeypatch):
     """Sin sesión y sin challenge: la sesión murió y hay que avisar.
 
     El aviso sale por el canal de la SESIÓN, con asunto propio: el de la agencia
-    es de las ejecuciones reales.
+    es de las ejecuciones reales. Y no sale al primer tick: una caída es solo
+    una sospecha hasta que el tick siguiente la vuelve a ver caída.
     """
     fake = FakeAdapter(logged_in=False, challenge=False)
     runs, senales, avisos = _engancha(monkeypatch, fake)
 
-    keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+    _dos_ticks(SimpleNamespace(data_dir=tmp_path))
 
     assert runs == []
     assert len(avisos) == 1
@@ -233,12 +251,12 @@ def test_sesion_muerta_de_verdad_avisa(monkeypatch):
     assert (clave, ok) == ("reuters-sesion", False)
     assert "caducado" in asunto
     assert "iniciar sesión en Reuters" in mensaje
-    assert senales == ["sesión caída"]          # corrió, y encontró lo que encontró
+    assert senales == ["sospecha de sesión caída", "sesión caída"]
     assert fake.searched is None
     assert fake.closed
 
 
-def test_el_keepalive_nunca_escribe_en_el_canal_de_la_agencia(monkeypatch):
+def test_el_keepalive_nunca_escribe_en_el_canal_de_la_agencia(tmp_path, monkeypatch):
     """El invariante, en TODOS sus desenlaces.
 
     El canal "reuters" solo lo escriben las ejecuciones reales del runner. Si el
@@ -254,7 +272,7 @@ def test_el_keepalive_nunca_escribe_en_el_canal_de_la_agencia(monkeypatch):
     }
     for nombre, fake in casos.items():
         runs, _, _ = _engancha(monkeypatch, fake)
-        keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+        keepalive._keepalive_locked(SimpleNamespace(data_dir=tmp_path), SimpleNamespace())
         assert runs == [], f"el desenlace «{nombre}» escribió en el canal de la agencia"
 
 
@@ -322,7 +340,7 @@ def test_el_canal_de_la_sesion_vuelve_a_poder_avisar(tmp_path, monkeypatch):
 
     caida = FakeAdapter(logged_in=False)
     monkeypatch.setattr("app.ingest.reuters.ReutersAdapter", lambda st, c: caida)
-    keepalive._keepalive_locked(s, SimpleNamespace())
+    _dos_ticks(s)
     assert len(enviados) == 1                   # la sesión caducó: un aviso
 
     # El humano rehace el login y el runner sigue a lo suyo, con el tick del
@@ -333,7 +351,7 @@ def test_el_canal_de_la_sesion_vuelve_a_poder_avisar(tmp_path, monkeypatch):
 
     otra_caida = FakeAdapter(logged_in=False)
     monkeypatch.setattr("app.ingest.reuters.ReutersAdapter", lambda st, c: otra_caida)
-    keepalive._keepalive_locked(s, SimpleNamespace())
+    _dos_ticks(s)
     assert len(enviados) == 2                   # otra caducidad: otro aviso
 
 
@@ -497,20 +515,20 @@ def test_mide_cuanto_duro_la_sesion(tmp_path, monkeypatch):
 
     fake = FakeAdapter(logged_in=False, challenge=False)
     _, _, avisos = _engancha(monkeypatch, fake)
-    keepalive._keepalive_locked(s, SimpleNamespace())
+    _dos_ticks(s)
     assert len(avisos) == 1
     assert "aguantó" in avisos[0][3]            # el aviso lleva la duración
     assert "días" in avisos[0][3]
 
 
-def test_aviso_de_sesion_caida_en_docker_remite_a_novnc(monkeypatch):
+def test_aviso_de_sesion_caida_en_docker_remite_a_novnc(tmp_path, monkeypatch):
     """En un contenedor el aviso no puede mandar al botón del panel (no hay
     pantalla): tiene que dar el script de noVNC."""
     monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "1")
     fake = FakeAdapter(logged_in=False, challenge=False)
     _, _, avisos = _engancha(monkeypatch, fake)
 
-    keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+    _dos_ticks(SimpleNamespace(data_dir=tmp_path))
 
     assert len(avisos) == 1
     assert "sh deploy/docker/login_novnc.sh" in avisos[0][3]
@@ -578,7 +596,7 @@ def test_el_aviso_de_sesion_caida_lleva_el_resumen_de_cookies(tmp_path, monkeypa
 
     fake = FakeAdapter(logged_in=False, challenge=False)
     _, _, avisos = _engancha(monkeypatch, fake)
-    keepalive._keepalive_locked(s, SimpleNamespace())
+    _dos_ticks(s)
 
     assert len(avisos) == 1
     assert "Última renovación vista de las cookies de acceso" in avisos[0][3]
