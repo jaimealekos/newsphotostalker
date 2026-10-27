@@ -7,11 +7,12 @@ la renovación silenciosa del token auth0. Mientras la sesión siga viva, las
 ejecuciones normales pasan el bot-wall sin re-login. Cargar la página NO es un
 inicio de sesión: no teclea ninguna contraseña, solo navega.
 
-Si la sesión ha caído, el keep-alive NO la rehace: se limita a avisar. Antes
-intentaba un re-login automático (email+password), y resultó ser veneno —cada
-intento fallido contra el muro DataDome cuenta como «unsuccessful sign-in
-attempt» y Reuters acabó bloqueando la cuenta por IP (08-2026)—. Rehacer la
-sesión es cosa de un humano, desde «ajustes → iniciar sesión en Reuters».
+Si la sesión ha caído, el keep-alive solo la rehace si ``reuters_autologin`` está
+activo (apagado por defecto), con UN intento por caída confirmada y los frenos de
+:mod:`.reuters_autologin`: un re-login automático sin frenos acabó con la cuenta
+bloqueada por IP (08-2026), porque cada intento fallido contra el muro DataDome
+cuenta como «unsuccessful sign-in attempt». Si no la rehace, se limita a avisar:
+rehacerla es cosa de un humano, desde «ajustes → iniciar sesión en Reuters».
 
 El intervalo lo fija ``reuters_keepalive_minutes`` (config). Se serializa con
 las búsquedas mediante el lock del runner (una sola instancia de navegador
@@ -48,7 +49,7 @@ from pathlib import Path
 from .. import alerts
 from .._vendor.webstalker import schedule
 from ..config import get_settings
-from . import cookies_auth
+from . import cookies_auth, reuters_autologin
 from .reuters_login import instrucciones_login
 from .runner import _RUN_LOCK
 
@@ -452,13 +453,13 @@ def _keepalive_locked(settings, cred) -> None:
             log.warning("keepalive: challenge transitorio de DataDome; reintento en el próximo ciclo")
             return
 
-        # Sesión caída de verdad. NO se re-loguea: automatizar el login teclea la
-        # contraseña contra el muro DataDome, y cada intento fallido bloquea la
-        # cuenta por IP (pasó en 08-2026). El keep-alive solo MANTIENE viva una
-        # sesión ya abierta; rehacerla es cosa de un humano, desde «ajustes →
-        # iniciar sesión en Reuters». Aquí solo se avisa, por el canal de la
-        # SESIÓN y diciendo cuántos días aguantó, que es el dato que calibra
-        # cuándo conviene avisar por adelantado.
+        # Sesión caída de verdad. El login automático (apagado por defecto, ver
+        # reuters_autologin) solo se intenta desde aquí, una vez por caída: teclear
+        # la contraseña contra el muro DataDome cuenta cada fallo y bloqueó la
+        # cuenta por IP en 08-2026. Si no la rehace, rehacerla es cosa de un
+        # humano, desde «ajustes → iniciar sesión en Reuters»; se avisa por el
+        # canal de la SESIÓN y diciendo cuántos días aguantó, que es el dato que
+        # calibra cuándo conviene avisar por adelantado.
         url_vista = getattr(adapter, "url_caida", None)
         sospecha = sospecha_pendiente(settings)
         if sospecha is None:
@@ -479,14 +480,35 @@ def _keepalive_locked(settings, cred) -> None:
                 "se avisa sin esperar al próximo tick"
             )
 
+        # Los días que aguantó la sesión se miden ANTES de intentar el login
+        # automático: si sale bien, anota un login nuevo y borraría el dato.
+        edad = dias_desde_login_humano(settings)
+        duracion = f"La sesión aguantó {edad:.1f} días. " if edad is not None else ""
+
+        # Caída confirmada: único sitio desde el que se intenta el login
+        # automático (reuters_autologin lleva sus propios frenos).
+        autologin = reuters_autologin.intenta_login(settings, adapter)
+        if autologin.estado == reuters_autologin.OK:
+            marca_senal(settings, motivo="login automático")
+            alerts.vigila(settings, CLAVE_SESION, True, "", "")
+            descarta_sospecha(settings, motivo="login automático")
+            log.warning("keepalive: sesión de Reuters rehecha sola. %s", duracion)
+            alerts.informa(
+                settings,
+                "[newsphotostalker] sesión de Reuters rehecha sola",
+                f"La sesión aguantó {edad:.1f} días; el login automático la ha rehecho."
+                if edad is not None
+                else "El login automático ha rehecho la sesión de Reuters.",
+            )
+            return
+        autologin_activo = autologin.estado != reuters_autologin.DESACTIVADO
+
         # Mientras la caída siga, cada aviso refresca la sospecha: si no, a los
         # dos intervalos caducaría y el tick siguiente volvería a decir
         # «sospecha» de una caída que ya se avisó.
         anota_sospecha(settings, url_vista)
 
         marca_senal(settings, motivo="sesión caída")  # el keep-alive corrió; otra cosa es lo que encontró
-        edad = dias_desde_login_humano(settings)
-        duracion = f"La sesión aguantó {edad:.1f} días. " if edad is not None else ""
         # El rastro de cookies añade el DATO que falta para diagnosticar: cuándo
         # se vio la última renovación frente a la última comprobación.
         resumen = cookies_auth.resumen(settings)
@@ -514,8 +536,18 @@ def _keepalive_locked(settings, cred) -> None:
                 + "Mientras no la rehagas, las búsquedas de Reuters no traerán nada.\n\n"
                 + (f"{resumen}\n\n" if resumen else "")
                 + f"{instrucciones_login()}\n\n"
-                + "El login no se automatiza a propósito: Reuters cuenta cada intento "
-                "fallido contra su muro y bloquea la cuenta por IP."
+                + (
+                    f"Login automático: {autologin.estado} — {autologin.detalle}.\n\n"
+                    if autologin_activo
+                    else ""
+                )
+                + (
+                    "El login automático solo se intenta una vez por caída y nunca "
+                    "tras un fallo o con el captcha a la vista."
+                    if autologin_activo
+                    else "El login no se automatiza a propósito: Reuters cuenta cada "
+                    "intento fallido contra su muro y bloquea la cuenta por IP."
+                )
             ),
         )
     except Exception as exc:  # noqa: BLE001

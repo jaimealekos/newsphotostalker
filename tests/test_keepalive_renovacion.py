@@ -132,7 +132,7 @@ def test_keepalive_renueva_con_una_busqueda(monkeypatch):
     fake = FakeAdapter(logged_in=True)
     runs, senales, avisos = _engancha(monkeypatch, fake)
 
-    keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+    keepalive._keepalive_locked(SimpleNamespace(reuters_autologin=False), SimpleNamespace())
 
     assert fake.searched is not None            # hizo una búsqueda real,
     assert fake.searched["kind"] == "text"
@@ -150,7 +150,7 @@ def test_challenge_no_es_exito_aunque_la_url_enganie(monkeypatch):
     fake = FakeAdapter(logged_in=True, challenge=True)
     runs, senales, avisos = _engancha(monkeypatch, fake)
 
-    keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+    keepalive._keepalive_locked(SimpleNamespace(reuters_autologin=False), SimpleNamespace())
 
     assert fake.searched is None                # no llegó a buscar
     assert runs == [] and avisos == []          # ni éxito falso ni falsa alarma
@@ -166,7 +166,7 @@ def test_en_el_login_el_muro_no_disfraza_la_caida(tmp_path, monkeypatch):
     fake = FakeAdapter(logged_in=False, challenge=True)
     runs, senales, avisos = _engancha(monkeypatch, fake)
 
-    _dos_ticks(SimpleNamespace(data_dir=tmp_path))
+    _dos_ticks(SimpleNamespace(reuters_autologin=False, data_dir=tmp_path))
 
     assert runs == []
     assert [a[:2] for a in avisos] == [("reuters-sesion", False)]
@@ -181,7 +181,7 @@ def test_busqueda_que_tropieza_sin_muro_sigue_siendo_sesion_viva(monkeypatch):
     fake = FakeAdapter(logged_in=True, search_boom=RuntimeError("no result cards"))
     runs, senales, avisos = _engancha(monkeypatch, fake)
 
-    keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+    keepalive._keepalive_locked(SimpleNamespace(reuters_autologin=False), SimpleNamespace())
 
     assert runs == []
     assert [a[:2] for a in avisos] == [("reuters-sesion", True)]
@@ -207,7 +207,7 @@ def test_busqueda_que_ve_el_login_es_sesion_CAIDA(tmp_path, monkeypatch):
         raise SinSesionError("Reuters mandó la búsqueda al login")
 
     fake.search = _al_login
-    _dos_ticks(SimpleNamespace(data_dir=tmp_path))
+    _dos_ticks(SimpleNamespace(reuters_autologin=False, data_dir=tmp_path))
 
     assert runs == []
     assert [a[:2] for a in avisos] == [("reuters-sesion", False)]
@@ -227,7 +227,7 @@ def test_busqueda_que_tropieza_POR_el_muro_se_reclasifica(monkeypatch):
         raise RuntimeError("no result cards")
 
     fake.search = _boom
-    keepalive._keepalive_locked(SimpleNamespace(), SimpleNamespace())
+    keepalive._keepalive_locked(SimpleNamespace(reuters_autologin=False), SimpleNamespace())
 
     assert runs == [] and avisos == []          # nada de ok falso
     assert senales == ["challenge de DataDome"]
@@ -243,7 +243,7 @@ def test_sesion_muerta_de_verdad_avisa(tmp_path, monkeypatch):
     fake = FakeAdapter(logged_in=False, challenge=False)
     runs, senales, avisos = _engancha(monkeypatch, fake)
 
-    _dos_ticks(SimpleNamespace(data_dir=tmp_path))
+    _dos_ticks(SimpleNamespace(reuters_autologin=False, data_dir=tmp_path))
 
     assert runs == []
     assert len(avisos) == 1
@@ -272,13 +272,14 @@ def test_el_keepalive_nunca_escribe_en_el_canal_de_la_agencia(tmp_path, monkeypa
     }
     for nombre, fake in casos.items():
         runs, _, _ = _engancha(monkeypatch, fake)
-        keepalive._keepalive_locked(SimpleNamespace(data_dir=tmp_path), SimpleNamespace())
+        keepalive._keepalive_locked(SimpleNamespace(reuters_autologin=False, data_dir=tmp_path), SimpleNamespace())
         assert runs == [], f"el desenlace «{nombre}» escribió en el canal de la agencia"
 
 
 def _settings_de_avisos(tmp_path):
     """Lo justo para que la máquina de estados de avisos de VERDAD funcione."""
     return SimpleNamespace(
+        reuters_autologin=False,
         data_dir=tmp_path,
         alerts=SimpleNamespace(
             enabled=True,
@@ -496,7 +497,7 @@ def test_una_busqueda_real_cuenta_como_senal(tmp_path):
     assert alerts.status(s, keepalive.CLAVE_SESION) == "ok"
 
     # Ni las demás agencias ni los runs fallidos cuentan.
-    s2 = SimpleNamespace(data_dir=tmp_path / "b")
+    s2 = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path / "b")
     keepalive.sesion_ejercitada(s2, "ap", ok=True)
     keepalive.sesion_ejercitada(s2, "reuters", ok=False)
     assert keepalive.ultima_senal(s2) is None
@@ -504,7 +505,7 @@ def test_una_busqueda_real_cuenta_como_senal(tmp_path):
 
 def test_mide_cuanto_duro_la_sesion(tmp_path, monkeypatch):
     """El aviso de sesión caída dice cuántos días aguantó desde el último login."""
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
 
     # Sin fecha anotada: no hay medida, y no debe romper nada.
     assert keepalive.dias_desde_login_humano(s) is None
@@ -528,14 +529,14 @@ def test_aviso_de_sesion_caida_en_docker_remite_a_novnc(tmp_path, monkeypatch):
     fake = FakeAdapter(logged_in=False, challenge=False)
     _, _, avisos = _engancha(monkeypatch, fake)
 
-    _dos_ticks(SimpleNamespace(data_dir=tmp_path))
+    _dos_ticks(SimpleNamespace(reuters_autologin=False, data_dir=tmp_path))
 
     assert len(avisos) == 1
     assert "sh deploy/docker/login_novnc.sh" in avisos[0][3]
 
 
 def test_un_fichero_de_login_corrupto_no_rompe(tmp_path):
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     keepalive._ruta_login_humano(s).write_text("{no es json")
     assert keepalive.dias_desde_login_humano(s) is None
 
@@ -545,7 +546,7 @@ def test_keepalive_anota_el_estado_final(tmp_path, monkeypatch):
     reclasificación tras un tropiezo de la búsqueda."""
     from app.ingest.live_base import SinSesionError
 
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     anotados: list[str] = []
     monkeypatch.setattr(
         keepalive.cookies_auth, "anota",
@@ -579,7 +580,7 @@ def test_el_aviso_de_sesion_caida_lleva_el_resumen_de_cookies(tmp_path, monkeypa
     cuándo se vio la última renovación frente a la última comprobación."""
     from app.ingest import cookies_auth
 
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     cookies_auth._ruta(s).write_text(
         json.dumps(
             {"ts": "2026-10-09T04:00:00+00:00", "estado": "viva",

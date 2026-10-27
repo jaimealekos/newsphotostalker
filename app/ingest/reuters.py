@@ -5,12 +5,14 @@ Reuters Connect requires a real login and is protected by a DataDome bot-wall,
 so this adapter drives a headed, logged-in Chromium profile (see
 :mod:`.live_base`). The verified contract:
 
-* Login: NO se automatiza, a propósito. El perfil persistente guarda la sesión,
-  que un humano establece a mano una vez (scripts/login_reuters.py abre un
-  navegador normal para pasar DataDome). Automatizar el login —teclear la
-  contraseña contra auth.thomsonreuters.com— hace que Reuters contabilice
-  intentos fallidos y bloquee la cuenta por IP (pasó en 08-2026). Si no hay
-  sesión viva, login() falla limpiamente y pide el login manual.
+* Login: la búsqueda NO lo intenta, a propósito. El perfil persistente guarda la
+  sesión, que un humano establece a mano (scripts/login_reuters.py abre un
+  navegador normal para pasar DataDome). Teclear la contraseña contra
+  auth.thomsonreuters.com hace que Reuters contabilice intentos fallidos y
+  bloquee la cuenta por IP (pasó en 08-2026). Solo el keep-alive, si
+  ``reuters_autologin`` está activo, lo intenta una vez por caída (ver
+  reuters_autologin.py). Si no hay sesión viva, login() falla limpiamente y pide
+  el login manual.
 * Web nueva de Next.js (estrenada el 01-10-2026). Búsqueda solo de fotos:
   https://www.reutersconnect.com/app/feed/pictures?query=<q>, más reciente
   primero. Es texto libre: ``search-scope`` se ignora y MEZCLA otros fotógrafos,
@@ -73,6 +75,9 @@ ESPERA_TRAS_RECARGA_MS = 4000
 #: URL mientras el login/auth devuelve la página sola.
 PASO_ESPERA_REDIRECCION_MS = 250
 
+#: Marcador del CAPTCHA de DataDome: el iframe que una página normal no incrusta.
+MARCADOR_CAPTCHA = "geo.captcha-delivery.com"
+
 CARD = '[data-testid="feed-asset-card"]'
 # Botón de paginar: texto visible exacto «Load more». Las tandas se AÑADEN (la
 # lista ya no está virtualizada), así que basta con ir leyendo lo nuevo.
@@ -110,22 +115,28 @@ class ReutersAdapter(LiveAdapter):
         if not self.confirma_caida():
             return
 
-        # A partir de aquí NO se automatiza el login, nunca. Reuters contabiliza
-        # cada intento fallido de inicio de sesión y bloquea la cuenta por IP:
-        # pasó en 08-2026 cuando el re-login automático —teclear email+contraseña
-        # contra el muro DataDome— se repitió al caducar la sesión. La sesión se
-        # establece SOLO a mano, una vez, desde «ajustes → iniciar sesión en
-        # Reuters» (login_reuters.bat / python -m scripts.login_reuters), que abre
-        # un navegador normal y deja que un humano resuelva el acceso. Sin sesión
-        # viva, la búsqueda falla limpiamente y se pide el login manual.
+        # A partir de aquí la búsqueda NO intenta el login, nunca. Reuters
+        # contabiliza cada intento fallido de inicio de sesión y bloquea la cuenta
+        # por IP: pasó en 08-2026 cuando el re-login automático —teclear
+        # email+contraseña contra el muro DataDome— se repetía desde cada búsqueda.
+        # El único que lo intenta es el keep-alive (reuters_autologin, si está
+        # activo), una vez por caída. Si no, la sesión se establece a mano desde
+        # «ajustes → iniciar sesión en Reuters» (login_reuters.bat /
+        # python -m scripts.login_reuters). Sin sesión viva, la búsqueda falla
+        # limpiamente.
         from .reuters_login import instrucciones_login  # aquí dentro: ciclo de imports
 
         raise SinSesionError(
             f"no hay sesión de Reuters viva{self._coletilla_duracion()}. "
             f"Vista en {self.url_caida}. "
-            f"{instrucciones_login()} El login no se automatiza: Reuters "
-            "bloquea la cuenta si se intenta."
+            f"{instrucciones_login()} {self._frase_login()}"
         )
+
+    def _frase_login(self) -> str:
+        """Última frase del error de sesión: qué pasa con el login automático."""
+        if self.settings.reuters_autologin:
+            return "El keep-alive intentará rehacerla una vez."
+        return "El login no se automatiza: Reuters bloquea la cuenta si se intenta."
 
     def _coletilla_duracion(self) -> str:
         """« (la sesión aguantó 8.7 días)», o nada si no se sabe.
@@ -192,7 +203,7 @@ class ReutersAdapter(LiveAdapter):
         en páginas perfectamente sanas, y daría challenge donde no lo hay.
         """
         try:
-            return "geo.captcha-delivery.com" in (self.page.content() or "").lower()
+            return MARCADOR_CAPTCHA in (self.page.content() or "").lower()
         except Exception:  # noqa: BLE001
             return False
 
@@ -323,8 +334,7 @@ class ReutersAdapter(LiveAdapter):
             return SinSesionError(
                 "Reuters mandó la búsqueda al login: la sesión ha caducado"
                 f"{self._coletilla_duracion()}. Vista en {self.url_caida}. "
-                f"{instrucciones_login()} "
-                "El login no se automatiza: Reuters bloquea la cuenta si se intenta."
+                f"{instrucciones_login()} {self._frase_login()}"
             )
 
         if estado == "challenge":

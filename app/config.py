@@ -139,6 +139,14 @@ class Settings:
     # cookie de datadome). Debe ir por DEBAJO de la vida del token (~24 h), así
     # que 60 min sobra; 0 = desactivado. Ver app/ingest/keepalive.py.
     reuters_keepalive_minutes: int = 60
+    # Login automático de Reuters cuando el keep-alive confirma que la sesión ha
+    # caído. Apagado por defecto: un re-login automático baneó la cuenta por IP
+    # en 08-2026. Hace UN intento por caída y nunca tras un fallo hasta que un
+    # humano entre a mano. Ver app/ingest/reuters_autologin.py.
+    reuters_autologin: bool = False
+    # Horas mínimas entre dos intentos de login automático, salga como salga el
+    # anterior.
+    reuters_autologin_pausa_horas: int = 24
     agencies: dict[str, AgencyCredentials] = field(default_factory=dict)
     playwright: PlaywrightConfig = field(default_factory=PlaywrightConfig)
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
@@ -254,6 +262,32 @@ def _refresh_jitter_minutes(raw: object) -> int:
     return minutos
 
 
+def _autologin_flag(raw: object) -> bool:
+    """Valida ``reuters_autologin``: solo un booleano real de YAML (true/false).
+
+    Un "false" entrecomillado sería un texto y activaría el login automático por
+    verdadero; con una cuenta ya baneada una vez, no se adivina.
+    """
+    if raw is None:
+        return False
+    if not isinstance(raw, bool):
+        raise ValueError(
+            f"reuters_autologin debe ser true o false (sin comillas), no {raw!r}"
+        )
+    return raw
+
+
+def _autologin_pausa_horas(raw: object) -> int:
+    """Valida ``reuters_autologin_pausa_horas``: entero >= 1, por defecto 24."""
+    if raw is None:
+        return 24
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise ValueError(
+            f"reuters_autologin_pausa_horas debe ser un entero >= 1, no {raw!r}"
+        )
+    return raw
+
+
 def _env_override(agency: str, cred: AgencyCredentials) -> AgencyCredentials:
     """Allow REUTERS_USERNAME / REUTERS_PASSWORD style env overrides."""
     prefix = agency.upper()
@@ -311,6 +345,10 @@ def get_settings() -> Settings:
         default_cadence_minutes=int(raw.get("default_cadence_minutes", 360)),
         refresh_jitter_minutes=_refresh_jitter_minutes(raw.get("refresh_jitter_minutes", 20)),
         reuters_keepalive_minutes=int(raw.get("reuters_keepalive_minutes", 60)),
+        reuters_autologin=_autologin_flag(raw.get("reuters_autologin")),
+        reuters_autologin_pausa_horas=_autologin_pausa_horas(
+            raw.get("reuters_autologin_pausa_horas")
+        ),
         agencies=agencies,
         playwright=playwright,
         alerts=alerts,

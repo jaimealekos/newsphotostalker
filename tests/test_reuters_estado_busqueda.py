@@ -90,6 +90,7 @@ def _adaptador(
     ad = ReutersAdapter.__new__(ReutersAdapter)
     ad._page = _PaginaFalsa(url, html, titulo, texto, url_revienta, nodos)
     ad.settings = SimpleNamespace(
+        reuters_autologin=False,
         playwright=SimpleNamespace(timeout_ms=1000),
         data_dir=tmp_path,
     )
@@ -109,7 +110,7 @@ def test_busqueda_con_sesion_caida_no_se_reintenta_y_dice_los_dias(tmp_path):
     Reintentar no puede arreglarlo (la sesión no aparece sola) y el aviso debe
     llevar lo que su postdata pide: los días que aguantó y qué hacer.
     """
-    keepalive.marca_login_humano(SimpleNamespace(data_dir=tmp_path))
+    keepalive.marca_login_humano(SimpleNamespace(reuters_autologin=False, data_dir=tmp_path))
     ad = _adaptador(tmp_path, url=URL_LOGIN, html=LOGIN_CON_CAPTCHA)
 
     with pytest.raises(SinSesionError) as e:
@@ -276,7 +277,7 @@ def test_si_el_clasificador_revienta_el_fallo_sigue_saliendo(tmp_path):
 def test_login_sin_sesion_dice_cuanto_aguanto(tmp_path):
     """Es el sitio donde una sesión muerta del todo se detecta normalmente, y
     salía sin el dato que pide la postdata de su propio aviso."""
-    keepalive.marca_login_humano(SimpleNamespace(data_dir=tmp_path))
+    keepalive.marca_login_humano(SimpleNamespace(reuters_autologin=False, data_dir=tmp_path))
     ad = _adaptador(tmp_path, url=URL_LOGIN, html=LOGIN_CON_CAPTCHA)
 
     with pytest.raises(SinSesionError) as e:

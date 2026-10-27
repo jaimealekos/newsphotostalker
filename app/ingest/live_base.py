@@ -10,10 +10,12 @@ Key facts verified against the live service (2026-07):
     display (Xvfb) with a normal fingerprint passes. On a server, launch the
     app under ``xvfb-run`` (see README) or set ``playwright.headless: false``
     with a real/virtual display.
-  * The login is never automated: a human signs in once, with a normal browser
+  * Searches never attempt the login: a human signs in with a normal browser
     (scripts/login_reuters.py). Typing the password against
     auth.thomsonreuters.com makes Reuters count failed sign-ins and block the
-    account by IP (it happened, 2026-08). See reuters.py.
+    account by IP (it happened, 2026-08). Only the keep-alive may retry it, once
+    per confirmed drop and only if ``reuters_autologin`` is on. See reuters.py
+    and reuters_autologin.py.
   * A persistent user-data-dir keeps the session, so login happens rarely.
 """
 

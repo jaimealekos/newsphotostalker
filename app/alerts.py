@@ -53,6 +53,18 @@ def vigila(settings: Settings, clave: str, ok: bool, asunto: str, mensaje: str) 
     _flanco(settings, clave, ok, None if ok else mensaje, lambda: _post(cfg, asunto, mensaje))
 
 
+def informa(settings: Settings, asunto: str, mensaje: str) -> None:
+    """Aviso suelto por el webhook, sin máquina de flancos.
+
+    Para noticias que no son una avería (p. ej. «la sesión se ha rehecho sola»):
+    cada llamada envía un aviso, si los avisos están activos.
+    """
+    cfg = settings.alerts
+    if not cfg.enabled or not cfg.webhook_url:
+        return
+    _post(cfg, asunto, mensaje)
+
+
 def _flanco(settings: Settings, clave: str, ok: bool, detalle: str | None, enviar) -> None:
     """La máquina de estados del aviso por flanco, común a todo lo vigilado."""
     path = _state_path(settings)

@@ -236,11 +236,25 @@ O desde la línea de órdenes, si trabajas con el código:
 python -m scripts.login_reuters      # Windows: login_reuters.bat
 ```
 
-**El programa no teclea tu contraseña jamás, ni hay que ponerla en ningún
-fichero.** Reuters contabiliza los intentos de login automatizados como intentos
-fallidos y acaba bloqueando la cuenta (pasó, y por eso se eliminó): el login lo
-haces siempre tú, a mano. El campo `password` de la configuración no se usa;
-`username` es solo un recordatorio de qué cuenta es.
+**Por defecto el programa no teclea tu contraseña ni hace falta ponerla en ningún
+fichero**: el login lo haces tú, a mano. Reuters contabiliza los intentos de login
+automatizados fallidos y acaba bloqueando la cuenta (pasó en agosto de 2026, con un
+re-login que se repetía en cada búsqueda).
+
+**Login automático (opcional).** Con `reuters_autologin: true` y tu `username` y
+`password` en `agencies.reuters`, cuando el keep-alive confirma que la sesión ha
+caído la rehace él solo, con estos frenos:
+
+- Solo lo intenta el keep-alive, nunca una búsqueda.
+- Un intento por caída, y como mucho uno cada `reuters_autologin_pausa_horas`
+  (24 por defecto).
+- Si el CAPTCHA de DataDome está a la vista, no teclea nada y te avisa.
+- Si teclea la contraseña y no entra, no vuelve a intentarlo hasta que entres tú a
+  mano una vez.
+
+Si sale bien, te llega el aviso «sesión de Reuters rehecha sola» con los días que
+aguantó la anterior. Si no, el aviso de sesión caducada de siempre, que dice qué
+pasó con el login automático, y entras a mano como abajo.
 
 Se abre tu navegador (Chrome o Edge) en la página de login. Entra —email,
 contraseña y el CAPTCHA de DataDome si aparece— hasta ver tu panel de Reuters, y

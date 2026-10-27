@@ -35,6 +35,14 @@ refresh_jitter_minutes: 20
 # pasadas seguidas la ven caída, para no dar falsas alarmas.
 reuters_keepalive_minutes: 60
 
+# Login automático de Reuters cuando el keep-alive confirma que la sesión ha caído.
+# Necesita username y password en agencies.reuters. Frenos: un intento por caída,
+# como mucho uno cada reuters_autologin_pausa_horas, ninguno con el CAPTCHA a la
+# vista y ninguno tras un fallo hasta que entres a mano (Reuters bloquea la cuenta
+# por IP si acumula intentos fallidos: pasó en agosto de 2026). Apagado por defecto.
+reuters_autologin: false
+reuters_autologin_pausa_horas: 24
+
 agencies:
   ap:
     enabled: true
@@ -44,9 +52,9 @@ agencies:
   reuters:
     enabled: true
     # Reuters se usa con TU sesión, que inicias a mano una vez desde
-    # «ajustes → iniciar sesión en Reuters». El programa NUNCA teclea tu
-    # contraseña (automatizar el login hace que Reuters bloquee la cuenta),
-    # así que no hace falta escribirla aquí. username es solo informativo.
+    # «ajustes → iniciar sesión en Reuters». Sin reuters_autologin, el programa
+    # no teclea tu contraseña y no hace falta escribirla aquí (username es solo
+    # informativo). Con reuters_autologin: true, aquí van tu email y contraseña.
     # En Docker no hay pantalla: el login va por noVNC (sh deploy/docker/login_novnc.sh).
     username: null
     password: null

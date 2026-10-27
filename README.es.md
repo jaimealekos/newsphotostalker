@@ -141,9 +141,10 @@ Reuters Connect exige sesión y está tras un muro anti-bot, así que entras **a
 una vez** desde *ajustes → iniciar sesión en Reuters*. Se abre tu navegador normal,
 inicias sesión y, al cerrar la ventana, la sesión se comprueba y se guarda sola.
 **Es la única ventana que verás**: a partir de ahí las búsquedas corren sin abrir
-nada. El programa **nunca teclea tu contraseña** —el login siempre lo haces tú— y
+nada. Por defecto el programa **no teclea tu contraseña** —el login lo haces tú— y
 mantiene la sesión viva él solo; cuando Reuters la caduque, te lo dice y repites
-el login: un minuto. En un servidor sin pantalla, entra en tu portátil y trae la
+el login: un minuto. Si quieres (`reuters_autologin: true`), la rehace solo, una
+vez por caducidad y nunca tras un fallo ni con el CAPTCHA a la vista. En un servidor sin pantalla, entra en tu portátil y trae la
 sesión con *exportar sesión* / *importar sesión*. Todo el detalle, en el
 [manual](MANUAL.md). En un servidor **Docker**, el login va por noVNC:
 `sh deploy/docker/login_novnc.sh`.

@@ -96,6 +96,7 @@ def _adaptador(tmp_path, pagina):
     ad._page = pagina
     ad.url_caida = None
     ad.settings = SimpleNamespace(
+        reuters_autologin=False,
         playwright=SimpleNamespace(timeout_ms=1000),
         data_dir=tmp_path,
     )
@@ -244,7 +245,7 @@ def _un_tick(settings):
 
 def test_primer_tick_caido_no_avisa_y_deja_sospecha(tmp_path, monkeypatch):
     """Una caída confirmada en la página aún es solo una sospecha."""
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     avisos = _engancha(monkeypatch, _Adaptador("caida"))
 
     _un_tick(s)
@@ -258,7 +259,7 @@ def test_primer_tick_caido_no_avisa_y_deja_sospecha(tmp_path, monkeypatch):
 
 def test_segundo_tick_caido_avisa_una_vez_con_la_url(tmp_path, monkeypatch):
     """El aviso real sale al confirmarse en el tick siguiente, y lleva la URL."""
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     avisos = _engancha(monkeypatch, _Adaptador("caida"))
 
     _un_tick(s)
@@ -274,7 +275,7 @@ def test_segundo_tick_caido_avisa_una_vez_con_la_url(tmp_path, monkeypatch):
 def test_un_tick_viva_descarta_la_sospecha(tmp_path, monkeypatch):
     """La primera prueba de vida borra la sospecha; el siguiente caído vuelve a
     ser solo sospecha (no hereda el aviso pendiente)."""
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     keepalive.anota_sospecha(s, URL_CAIDA)
 
     avisos = _engancha(monkeypatch, _Adaptador("viva"))
@@ -291,7 +292,7 @@ def test_un_tick_viva_descarta_la_sospecha(tmp_path, monkeypatch):
 def test_caida_desmentida_en_la_pagina_no_deja_sospecha(tmp_path, monkeypatch):
     """Si el adaptador ve que la página volvió, el estado pasa a viva y no hay
     ni sospecha ni aviso."""
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     avisos = _engancha(monkeypatch, _Adaptador("caida", confirma=False))
 
     _un_tick(s)
@@ -303,7 +304,7 @@ def test_caida_desmentida_en_la_pagina_no_deja_sospecha(tmp_path, monkeypatch):
 def test_caida_desmentida_que_es_muro_va_a_la_rama_challenge(tmp_path, monkeypatch):
     """Al volver de la redirección la página puede ser el muro de DataDome:
     se reclasifica y va a su rama, en vez de tomarla por una sesión viva."""
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     motivos: list[str] = []
     monkeypatch.setattr(
         keepalive, "marca_senal", lambda st, motivo="ok": motivos.append(motivo)
@@ -322,7 +323,7 @@ def test_caida_desmentida_que_es_muro_va_a_la_rama_challenge(tmp_path, monkeypat
 def test_la_busqueda_que_ya_confirmo_no_se_confirma_otra_vez(tmp_path, monkeypatch):
     """``_sin_tarjetas`` ya confirmó la caída al mandar la búsqueda al login:
     repetir la confirmación sería otro viaje inútil."""
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     fake = _Adaptador("viva")
     confirmaciones: list[bool] = []
 
@@ -349,7 +350,7 @@ def test_anota_sospecha_dice_si_no_pudo_escribir(tmp_path):
     """Sin sitio en disco, el keep-alive tiene que enterarse para avisar ya."""
     fichero = tmp_path / "no_es_directorio"
     fichero.write_text("x")
-    s = SimpleNamespace(data_dir=fichero)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=fichero)
 
     assert keepalive.anota_sospecha(s, URL_CAIDA) is False
 
@@ -359,7 +360,7 @@ def test_si_no_se_puede_anotar_la_sospecha_se_avisa_ya(tmp_path, monkeypatch):
     sospecha: se avisa en el primer tick."""
     fichero = tmp_path / "no_es_directorio"
     fichero.write_text("x")
-    s = SimpleNamespace(data_dir=fichero)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=fichero)
     avisos = _engancha(monkeypatch, _Adaptador("caida"))
 
     _un_tick(s)
@@ -371,7 +372,7 @@ def test_si_no_se_puede_anotar_la_sospecha_se_avisa_ya(tmp_path, monkeypatch):
 
 def test_una_sospecha_vieja_no_cuenta_ni_adelanta_el_aviso(tmp_path, monkeypatch):
     """Restos de hace días no pueden hacer saltar el aviso de hoy."""
-    s = SimpleNamespace(data_dir=tmp_path, reuters_keepalive_minutes=60)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path, reuters_keepalive_minutes=60)
     vieja = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(timespec="seconds")
     keepalive._ruta_sospecha(s).write_text(json.dumps({"desde": vieja, "url": URL_CAIDA}))
     assert keepalive.sospecha_pendiente(s) is None
@@ -395,7 +396,7 @@ def test_mientras_siga_caida_cada_tick_avisa(tmp_path, monkeypatch):
             return cls.momento[0]
 
     monkeypatch.setattr(keepalive, "datetime", _RelojFalso)
-    s = SimpleNamespace(data_dir=tmp_path, reuters_keepalive_minutes=60)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path, reuters_keepalive_minutes=60)
     avisos = _engancha(monkeypatch, _Adaptador("caida"))
 
     _un_tick(s)                          # primer tick: sospecha
@@ -413,7 +414,7 @@ def test_mientras_siga_caida_cada_tick_avisa(tmp_path, monkeypatch):
 
 def test_sesion_ejercitada_descarta_la_sospecha(tmp_path, monkeypatch):
     """Una búsqueda real buena prueba que la sesión está viva."""
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     _engancha(monkeypatch, _Adaptador("caida"))
 
     keepalive.anota_sospecha(s, URL_CAIDA)
@@ -427,7 +428,7 @@ def test_sesion_ejercitada_descarta_la_sospecha(tmp_path, monkeypatch):
 
 
 def test_fichero_de_sospecha_corrupto_cuenta_como_sin_sospecha(tmp_path):
-    s = SimpleNamespace(data_dir=tmp_path)
+    s = SimpleNamespace(reuters_autologin=False, data_dir=tmp_path)
     keepalive._ruta_sospecha(s).write_text("{no es json")
 
     assert keepalive.sospecha_pendiente(s) is None
