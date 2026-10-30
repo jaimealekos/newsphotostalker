@@ -18,6 +18,13 @@ RUN apt-get update \
  && apt-get update && apt-get install -y --no-install-recommends google-chrome-stable \
  && rm -rf /var/lib/apt/lists/*
 
+# Login asistido de Reuters (app/ingest/reuters_asistido.py): x11vnc y websockify
+# los lanza el flujo cuando hace falta; openbox lo arranca with-xvfb.sh.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      x11vnc novnc websockify openbox x11-utils \
+ && rm -rf /var/lib/apt/lists/*
+
 # Marca de que corremos en un contenedor: sin pantalla, el panel cambia el botón
 # del login de Reuters por la orden de noVNC (ver app/ingest/reuters_login.py).
 # La imagen noVNC hereda esta variable, así que su login sigue funcionando.
@@ -29,7 +36,7 @@ RUN pip install --no-cache-dir --break-system-packages -r requirements.txt \
  || pip install --no-cache-dir -r requirements.txt
 COPY . .
 
-EXPOSE 8000
+EXPOSE 8000 6080
 # Reuters corre HEADED: with-xvfb.sh lanza Xvfb y ejecuta uvicorn bajo ese display.
 # Correr el contenedor con --init (docker run --init / init: true en compose).
 CMD ["sh","deploy/docker/with-xvfb.sh","uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]

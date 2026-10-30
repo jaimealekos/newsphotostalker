@@ -641,6 +641,38 @@ def reuters_login_check(user: User = Depends(require_user)):
     return RedirectResponse("/settings", status_code=303)
 
 
+@app.get("/reuters/asistido", response_class=HTMLResponse)
+def reuters_asistido_page(request: Request, user: User = Depends(require_user)):
+    """El enlace de los avisos: arranca el login asistido y enseña el botón de noVNC."""
+    from .ingest import reuters_asistido
+
+    host = request.url.hostname or "localhost"
+    return templates.TemplateResponse(
+        "reuters_asistido.html",
+        _ctx(
+            request,
+            estado=reuters_asistido.estado(),
+            enlace_novnc=reuters_asistido.enlace_novnc(settings, host),
+            user=user,
+        ),
+    )
+
+
+@app.post("/reuters/asistido")
+def reuters_asistido_start(user: User = Depends(require_user)):
+    """Arranca el flujo; si ya hay uno en marcha, devuelve el estado de ese."""
+    from .ingest import reuters_asistido
+
+    return JSONResponse(reuters_asistido.arranca(settings))
+
+
+@app.get("/reuters/asistido/estado")
+def reuters_asistido_estado(user: User = Depends(require_user)):
+    from .ingest import reuters_asistido
+
+    return JSONResponse(reuters_asistido.estado())
+
+
 # --- la cuenta (una sola desde la 1.1) -------------------------------------
 @app.post("/account")
 def update_account(

@@ -13,6 +13,7 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
+      - "6080:6080"   # noVNC del login asistido de Reuters (lo abre el flujo)
     volumes:
       - ./data:/srv/app/data                              # BD + fotos (persistente)
       - ./config.local.yaml:/srv/app/config.local.yaml:ro  # credenciales/config

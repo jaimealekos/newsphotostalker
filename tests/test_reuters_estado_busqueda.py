@@ -296,7 +296,7 @@ def test_login_en_docker_remite_a_novnc(tmp_path, monkeypatch):
     with pytest.raises(SinSesionError) as e:
         ad.login()
 
-    assert "sh deploy/docker/login_novnc.sh" in str(e.value)
+    assert "/reuters/asistido" in str(e.value)
     assert "no se automatiza" in str(e.value)
 
 
@@ -307,4 +307,4 @@ def test_busqueda_sin_sesion_en_docker_remite_a_novnc(tmp_path, monkeypatch):
     with pytest.raises(SinSesionError) as e:
         _busca(ad)
 
-    assert "sh deploy/docker/login_novnc.sh" in str(e.value)
+    assert "/reuters/asistido" in str(e.value)

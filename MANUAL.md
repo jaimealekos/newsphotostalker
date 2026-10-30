@@ -252,6 +252,27 @@ caído la rehace él solo, con estos frenos:
 - Si teclea la contraseña y no entra, no vuelve a intentarlo hasta que entres tú a
   mano una vez.
 
+**Login asistido (Docker).** Si la sesión cae y el login automático se topa con el
+CAPTCHA, el aviso de sesión caducada lleva un enlace al panel
+(`<panel_url>/reuters/asistido`; sin `panel_url`, solo la ruta). Ábrelo cuando
+quieras: la página arranca el flujo y muestra un botón grande que abre noVNC.
+Resuelve el CAPTCHA y nada más: el programa teclea usuario y contraseña, detecta
+que has entrado, guarda la sesión y avisa («sesión de Reuters rehecha»). Frenos:
+
+- Nunca teclea con el CAPTCHA a la vista; si vuelve a salir, espera de nuevo.
+- La contraseña se envía como mucho una vez por flujo. Si no entra, la tecleas tú
+  en noVNC. Con el login automático bloqueado (un fallo previo), no se autorrellena
+  la contraseña, solo el usuario.
+- Un solo flujo a la vez. Dura como mucho `reuters_asistido_minutos` (15); al
+  pasarlo se cierra todo y basta volver a abrir el enlace. Mientras corre, las
+  búsquedas esperan (usa el mismo perfil de navegador).
+- x11vnc va solo por localhost con contraseña aleatoria por flujo (va en el botón
+  del panel, no en el correo); el puerto 6080 de noVNC se publica en
+  `docker-compose.yml`. `novnc_url` fija la URL de noVNC si no es
+  `http://<host del panel>:6080/vnc.html`.
+
+`sh deploy/docker/login_novnc.sh` queda como vía de reserva.
+
 Si sale bien, te llega el aviso «sesión de Reuters rehecha sola» con los días que
 aguantó la anterior. Si no, el aviso de sesión caducada de siempre, que dice qué
 pasó con el login automático, y entras a mano como abajo.

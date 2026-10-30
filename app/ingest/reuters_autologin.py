@@ -128,6 +128,53 @@ def _login_humano_posterior(settings, intento: datetime) -> bool:
     return login is not None and login > intento
 
 
+def _bloqueo_previo(settings) -> tuple[Resultado | None, datetime | None]:
+    """Lo que dice el historial en disco: (bloqueo, fecha del último intento).
+
+    Bloqueo no nulo = no se teclea la contraseña: estado ilegible, fecha
+    ilegible, o un fallo (o intento a medias) sin login humano posterior.
+    """
+    try:
+        estado = _lee_estado(settings)
+    except ValueError as exc:
+        return (
+            Resultado(
+                BLOQUEADO,
+                f"{exc}; revisa o borra reuters_autologin.json tras entrar a mano",
+            ),
+            None,
+        )
+    if estado is None:
+        return None, None  # nunca se ha intentado
+    intento = _fecha(estado.get("ultimo_intento"))
+    if intento is None:
+        return (
+            Resultado(
+                BLOQUEADO,
+                "la fecha del último intento es ilegible; revisa o borra "
+                "reuters_autologin.json tras entrar a mano",
+            ),
+            None,
+        )
+    if estado.get("resultado") in DESENLACE_DESCONOCIDO and not _login_humano_posterior(
+        settings, intento
+    ):
+        return (
+            Resultado(
+                BLOQUEADO,
+                "falló (o quedó a medias) el último login automático; "
+                "no se reintenta hasta que entres a mano",
+            ),
+            intento,
+        )
+    return None, intento
+
+
+def clave_bloqueada(settings) -> bool:
+    """¿Está prohibido autorrellenar la contraseña? Lo usa el login asistido."""
+    return _bloqueo_previo(settings)[0] is not None
+
+
 def puede_intentar(settings) -> Resultado | None:
     """None si se puede intentar el login; si no, el motivo."""
     if not settings.reuters_autologin:
@@ -135,30 +182,11 @@ def puede_intentar(settings) -> Resultado | None:
     if not settings.credentials_for("reuters").has_login:
         return Resultado(SIN_CREDENCIALES, "faltan usuario y contraseña de Reuters en la configuración")
 
-    try:
-        estado = _lee_estado(settings)
-    except ValueError as exc:
-        return Resultado(
-            BLOQUEADO,
-            f"{exc}; revisa o borra reuters_autologin.json tras entrar a mano",
-        )
-    if estado is None:
-        return None  # nunca se ha intentado
-    intento = _fecha(estado.get("ultimo_intento"))
+    bloqueo, intento = _bloqueo_previo(settings)
+    if bloqueo is not None:
+        return bloqueo
     if intento is None:
-        return Resultado(
-            BLOQUEADO,
-            "la fecha del último intento es ilegible; revisa o borra "
-            "reuters_autologin.json tras entrar a mano",
-        )
-    if estado.get("resultado") in DESENLACE_DESCONOCIDO and not _login_humano_posterior(
-        settings, intento
-    ):
-        return Resultado(
-            BLOQUEADO,
-            "falló (o quedó a medias) el último login automático; "
-            "no se reintenta hasta que entres a mano",
-        )
+        return None  # nunca se ha intentado
     pausa = timedelta(hours=settings.reuters_autologin_pausa_horas)
     if datetime.now(timezone.utc) - intento < pausa:
         return Resultado(

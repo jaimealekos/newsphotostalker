@@ -146,7 +146,9 @@ mantiene la sesión viva él solo; cuando Reuters la caduque, te lo dice y repit
 el login: un minuto. Si quieres (`reuters_autologin: true`), la rehace solo, una
 vez por caducidad y nunca tras un fallo ni con el CAPTCHA a la vista. En un servidor sin pantalla, entra en tu portátil y trae la
 sesión con *exportar sesión* / *importar sesión*. Todo el detalle, en el
-[manual](MANUAL.md). En un servidor **Docker**, el login va por noVNC:
+[manual](MANUAL.md). En un servidor **Docker**, si el CAPTCHA frena el login
+automático, el aviso lleva un enlace al panel (`/reuters/asistido`): lo abres,
+resuelves el CAPTCHA en noVNC y el programa hace el resto; de reserva,
 `sh deploy/docker/login_novnc.sh`.
 
 ---

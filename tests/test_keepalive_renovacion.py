@@ -532,7 +532,7 @@ def test_aviso_de_sesion_caida_en_docker_remite_a_novnc(tmp_path, monkeypatch):
     _dos_ticks(SimpleNamespace(reuters_autologin=False, data_dir=tmp_path))
 
     assert len(avisos) == 1
-    assert "sh deploy/docker/login_novnc.sh" in avisos[0][3]
+    assert "/reuters/asistido" in avisos[0][3]
 
 
 def test_un_fichero_de_login_corrupto_no_rompe(tmp_path):

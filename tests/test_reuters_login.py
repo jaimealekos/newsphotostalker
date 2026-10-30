@@ -241,8 +241,8 @@ def test_instrucciones_login_en_docker(monkeypatch):
     """En Docker, el botón no sirve: se rehace por noVNC, en un paso."""
     monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "1")
     texto = rl.instrucciones_login()
-    assert "sh deploy/docker/login_novnc.sh" in texto
-    assert "pulsa Intro" in texto
+    assert "/reuters/asistido" in texto
+    assert "login_novnc.sh" not in texto
     assert "ajustes → iniciar sesión en Reuters" not in texto
 
 

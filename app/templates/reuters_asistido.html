@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}login asistido de Reuters · newsphotostalker{% endblock %}
+{% block content %}
+
+<div class="page-head"><h1>login asistido de Reuters</h1></div>
+
+<section class="form-card">
+  <p>Solo tienes que <strong>resolver el captcha</strong> en la ventana de noVNC.
+    El programa rellena usuario y contraseña, detecta que has entrado, guarda la
+    sesión y avisa.</p>
+
+  <p id="estado-mensaje" class="stat-lbl">{{ estado.mensaje }}</p>
+  <p class="muted small">Fase: <strong id="estado-fase">{{ estado.fase }}</strong>
+    {% if estado.limite %}· límite: <span id="estado-limite">{{ estado.limite }}</span>{% endif %}</p>
+
+  {% if enlace_novnc %}
+  <p><a id="boton-novnc" class="btn btn-primary" style="font-size:1.4em;padding:.8em 1.6em"
+        href="{{ enlace_novnc }}" target="_blank" rel="noopener">Abrir noVNC</a></p>
+  {% endif %}
+</section>
+
+<script>
+(function () {
+  var vncListo = {{ 'true' if enlace_novnc else 'false' }};
+  var reiniciable = {{ 'true' if estado.reiniciable else 'false' }};
+  var SONDEO_MS = 3000;
+
+  function pinta(e) {
+    document.getElementById('estado-mensaje').textContent = e.mensaje;
+    document.getElementById('estado-fase').textContent = e.fase;
+    // El botón lleva la contraseña de VNC, que solo la página trae: al
+    // levantarse VNC se recarga para pintarlo; al acabar el flujo se oculta.
+    if (e.vnc_listo && !vncListo) { location.reload(); }
+    var boton = document.getElementById('boton-novnc');
+    if (boton && !e.vnc_listo) { boton.style.display = 'none'; }
+  }
+
+  function consulta() {
+    fetch('/reuters/asistido/estado', {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); }).then(pinta);
+  }
+
+  if (reiniciable) {
+    // Nada en marcha: el propio enlace lanza el flujo (el servidor no lo repite si ya hay uno).
+    fetch('/reuters/asistido', {method: 'POST', credentials: 'same-origin'})
+      .then(function (r) { return r.json(); }).then(pinta);
+  }
+  setInterval(consulta, SONDEO_MS);
+})();
+</script>
+{% endblock %}

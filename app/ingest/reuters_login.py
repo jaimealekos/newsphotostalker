@@ -118,14 +118,15 @@ def instrucciones_login() -> str:
     """Qué tiene que hacer un humano para (re)hacer la sesión de Reuters.
 
     Fuera de Docker, el navegador normal del sistema desde «ajustes». Dentro,
-    no hay dónde abrirlo: se levanta el escritorio virtual y se entra por noVNC
-    con ``deploy/docker/login_novnc.sh``.
+    no hay dónde abrirlo: el enlace del panel lanza el login asistido (ver
+    :mod:`reuters_asistido`), que abre noVNC y solo pide resolver el captcha.
     """
     if en_docker():
+        from .reuters_asistido import enlace_panel  # aquí dentro: evita el ciclo con keepalive
+
         return (
-            "Rehazla por noVNC: en el servidor, desde la carpeta del programa, "
-            "sh deploy/docker/login_novnc.sh; abre la dirección que imprime, "
-            "entra en Reuters y pulsa Intro en esa terminal."
+            f"Rehazla desde el panel: abre {enlace_panel(get_settings())}, pulsa el "
+            "botón de noVNC y resuelve el captcha; el programa hace el resto."
         )
     return (
         "Entra a mano una vez desde «ajustes → iniciar sesión en Reuters» "

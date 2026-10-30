@@ -106,10 +106,10 @@
   {# En un contenedor no hay pantalla: el botón no puede abrir ventana, así que
      se da la orden que sí funciona, el login por noVNC. #}
   <p class="muted small">
-    En Docker el botón no sirve: no hay pantalla. Desde el servidor, en la
-    carpeta del programa: <code>sh deploy/docker/login_novnc.sh</code>
-    Abre la dirección que imprime (puerto 6080), entra en Reuters y pulsa Intro
-    en esa terminal. El servicio se para mientras tanto y vuelve solo.
+    En Docker el botón no sirve: no hay pantalla. Abre
+    <a href="/reuters/asistido">el login asistido</a>: pulsa el botón de noVNC,
+    resuelve el captcha y el programa hace el resto. Vía de reserva, desde el
+    servidor y en la carpeta del programa: <code>sh deploy/docker/login_novnc.sh</code>
   </p>
   {% elif reuters_login.awaiting %}
   {# Paso 2: el navegador está abierto. Al CERRARLO se comprueba solo; el botón es de respaldo. #}

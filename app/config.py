@@ -147,6 +147,16 @@ class Settings:
     # Horas mínimas entre dos intentos de login automático, salga como salga el
     # anterior.
     reuters_autologin_pausa_horas: int = 24
+    # Login asistido de Reuters (solo Docker): minutos máximos que vive el flujo
+    # que espera a que un humano resuelva el captcha. Ver
+    # app/ingest/reuters_asistido.py.
+    reuters_asistido_minutos: int = 15
+    # URL base pública del noVNC tal como la abre el navegador del humano. Sin
+    # ella se deduce de la petición: http://<host del panel>:6080/vnc.html.
+    novnc_url: str | None = None
+    # URL base del panel para los enlaces de los avisos (http://zoetrope:8000).
+    # Sin ella, el aviso da solo la ruta /reuters/asistido.
+    panel_url: str | None = None
     agencies: dict[str, AgencyCredentials] = field(default_factory=dict)
     playwright: PlaywrightConfig = field(default_factory=PlaywrightConfig)
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
@@ -288,6 +298,26 @@ def _autologin_pausa_horas(raw: object) -> int:
     return raw
 
 
+def _asistido_minutos(raw: object) -> int:
+    """Valida ``reuters_asistido_minutos``: entero >= 1, por defecto 15."""
+    if raw is None:
+        return 15
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise ValueError(
+            f"reuters_asistido_minutos debe ser un entero >= 1, no {raw!r}"
+        )
+    return raw
+
+
+def _url_opcional(nombre: str, raw: object) -> str | None:
+    """Valida una URL opcional (``novnc_url``, ``panel_url``): texto http(s) o nada."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not raw.startswith(("http://", "https://")):
+        raise ValueError(f"{nombre} debe ser una URL http:// o https://, no {raw!r}")
+    return raw
+
+
 def _env_override(agency: str, cred: AgencyCredentials) -> AgencyCredentials:
     """Allow REUTERS_USERNAME / REUTERS_PASSWORD style env overrides."""
     prefix = agency.upper()
@@ -349,6 +379,9 @@ def get_settings() -> Settings:
         reuters_autologin_pausa_horas=_autologin_pausa_horas(
             raw.get("reuters_autologin_pausa_horas")
         ),
+        reuters_asistido_minutos=_asistido_minutos(raw.get("reuters_asistido_minutos")),
+        novnc_url=_url_opcional("novnc_url", raw.get("novnc_url")),
+        panel_url=_url_opcional("panel_url", raw.get("panel_url")),
         agencies=agencies,
         playwright=playwright,
         alerts=alerts,

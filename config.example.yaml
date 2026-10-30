@@ -43,6 +43,18 @@ reuters_keepalive_minutes: 60
 reuters_autologin: false
 reuters_autologin_pausa_horas: 24
 
+# Login asistido de Reuters (solo Docker): si la sesión cae y sale el CAPTCHA, el
+# aviso lleva un enlace al panel (/reuters/asistido). Abrirlo arranca noVNC y el
+# programa rellena usuario y contraseña; tú solo resuelves el CAPTCHA. Este es el
+# tiempo máximo (minutos, entero >= 1) que espera antes de rendirse.
+reuters_asistido_minutos: 15
+# URL pública de noVNC tal como la abre TU navegador. Opcional; sin ella se deduce
+# del panel: http://<host del panel>:6080/vnc.html
+# novnc_url: http://zoetrope:6080/vnc.html
+# URL base del panel para los enlaces de los avisos. Opcional; sin ella el aviso
+# da solo la ruta /reuters/asistido.
+# panel_url: http://zoetrope:8000
+
 agencies:
   ap:
     enabled: true

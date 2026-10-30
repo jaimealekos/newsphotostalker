@@ -163,7 +163,10 @@ headless. By default the program **never types your Reuters password** — signi
 you — and it keeps the session alive on its own; when Reuters eventually expires
 it, the panel tells you and you simply sign in again. Optionally
 (`reuters_autologin: true`) it signs in again by itself, once per expiry and never
-after a failure or with a CAPTCHA showing; see the [manual](MANUAL.md).
+after a failure or with a CAPTCHA showing; see the [manual](MANUAL.md). In Docker, when a CAPTCHA blocks the
+automatic login, the alert carries a link to the panel (`/reuters/asistido`): open
+it, solve the CAPTCHA in noVNC, and the program types the credentials and saves the
+session.
 
 It uses a browser you already have — Chrome, Edge, Brave or Chromium. On macOS
 and Linux one is bundled, in case you have none.
