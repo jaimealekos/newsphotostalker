@@ -209,6 +209,10 @@ class _Adaptador:
     def page(self):
         return self._page
 
+    def bloqueo_ip(self):
+        return False
+
+
     def estado_sesion(self):
         return self.estado
 

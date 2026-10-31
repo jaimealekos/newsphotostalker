@@ -147,6 +147,9 @@ class Settings:
     # Horas mínimas entre dos intentos de login automático, salga como salga el
     # anterior.
     reuters_autologin_pausa_horas: int = 24
+    # Horas que la app no toca Reuters tras ver que DataDome bloquea la IP del
+    # servidor («acceso restringido temporalmente»). Ver app/ingest/reuters_bloqueo.py.
+    reuters_bloqueo_pausa_horas: int = 24
     # Login asistido de Reuters (solo Docker): minutos máximos que vive el flujo
     # que espera a que un humano resuelva el captcha. Ver
     # app/ingest/reuters_asistido.py.
@@ -298,6 +301,17 @@ def _autologin_pausa_horas(raw: object) -> int:
     return raw
 
 
+def _bloqueo_pausa_horas(raw: object) -> int:
+    """Valida ``reuters_bloqueo_pausa_horas``: entero >= 1, por defecto 24."""
+    if raw is None:
+        return 24
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise ValueError(
+            f"reuters_bloqueo_pausa_horas debe ser un entero >= 1, no {raw!r}"
+        )
+    return raw
+
+
 def _asistido_minutos(raw: object) -> int:
     """Valida ``reuters_asistido_minutos``: entero >= 1, por defecto 15."""
     if raw is None:
@@ -378,6 +392,9 @@ def get_settings() -> Settings:
         reuters_autologin=_autologin_flag(raw.get("reuters_autologin")),
         reuters_autologin_pausa_horas=_autologin_pausa_horas(
             raw.get("reuters_autologin_pausa_horas")
+        ),
+        reuters_bloqueo_pausa_horas=_bloqueo_pausa_horas(
+            raw.get("reuters_bloqueo_pausa_horas")
         ),
         reuters_asistido_minutos=_asistido_minutos(raw.get("reuters_asistido_minutos")),
         novnc_url=_url_opcional("novnc_url", raw.get("novnc_url")),

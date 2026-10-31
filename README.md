@@ -167,6 +167,9 @@ after a failure or with a CAPTCHA showing; see the [manual](MANUAL.md). In Docke
 automatic login, the alert carries a link to the panel (`/reuters/asistido`): open
 it, solve the CAPTCHA in noVNC, and the program types the credentials and saves the
 session.
+If DataDome blocks the server's IP ("access temporarily restricted", which is not a
+CAPTCHA), the app stops touching Reuters for `reuters_bloqueo_pausa_horas` (24 by
+default), alerts once, and resumes by itself.
 
 It uses a browser you already have — Chrome, Edge, Brave or Chromium. On macOS
 and Linux one is bundled, in case you have none.

@@ -593,10 +593,11 @@ def reuters_session_export(user: User = Depends(require_user)):
     aquí se recoge el resultado.
     """
     from .ingest import reuters_session
+    from .ingest.live_base import BloqueoIpError
 
     try:
         estado = reuters_session.con_navegador_libre(reuters_session.export_state)
-    except reuters_session.SessionError as exc:
+    except (reuters_session.SessionError, BloqueoIpError) as exc:
         return RedirectResponse(f"/settings?sesion={quote(str(exc))}", status_code=303)
     return Response(
         content=reuters_session.to_json(estado),

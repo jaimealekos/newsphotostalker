@@ -45,15 +45,19 @@ adaptador no abre la ficha: sería tiempo perdido.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import unicodedata
 from datetime import datetime, timezone
-from urllib.parse import quote_plus, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote_plus, urlsplit, urlunsplit
 
 from dateutil import parser as dateparser
 
 from .base import RawAsset
-from .live_base import LiveAdapter, LiveAdapterError, SinSesionError
+from . import reuters_bloqueo
+from .live_base import BloqueoIpError, LiveAdapter, LiveAdapterError, SinSesionError
+
+log = logging.getLogger("reuters")
 
 AGENCY = "reuters"
 
@@ -77,6 +81,21 @@ PASO_ESPERA_REDIRECCION_MS = 250
 
 #: Marcador del CAPTCHA de DataDome: el iframe que una página normal no incrusta.
 MARCADOR_CAPTCHA = "geo.captcha-delivery.com"
+
+# Bloqueo de IP de DataDome (visto el 31-10-2026 en ZOETROPE). A diferencia del
+# captcha, nadie puede pasarlo. Dos huellas, cualquiera basta: el iframe de
+# captcha-delivery.com con ``t=bv`` en la query (``t=fe`` es el captcha
+# resoluble y NO cuenta), y el texto de la página, que sale en español o inglés
+# según el idioma del navegador.
+DOMINIO_DATADOME = "captcha-delivery.com"
+PARAMETRO_TIPO = "t"
+TIPO_BLOQUEO = "bv"
+TEXTOS_BLOQUEO = ("restringido temporalmente", "temporarily restricted")
+# Caracteres como mucho del cuerpo de un marco para fiarse de su texto. La
+# página de bloqueo del 31-10-2026 tenía unos 400 (contados en la captura).
+MAX_TEXTO_BLOQUEO = 3000
+#: Plazo para leer el texto de un marco: el diagnóstico no debe colgar la búsqueda.
+ESPERA_TEXTO_MARCO_MS = 2000
 
 CARD = '[data-testid="feed-asset-card"]'
 # Botón de paginar: texto visible exacto «Load more». Las tandas se AÑADEN (la
@@ -152,6 +171,31 @@ class ReutersAdapter(LiveAdapter):
 
         dias = dias_desde_login_humano(self.settings)
         return f" (la sesión aguantó {dias:.1f} días)" if dias is not None else ""
+
+    def open(self) -> None:
+        """Abre el navegador, salvo con la pausa por bloqueo de IP activa.
+
+        Es la puerta de las búsquedas: con la IP bloqueada, cada visita puede
+        alargar el bloqueo, así que ni se lanza el navegador.
+        """
+        hasta = reuters_bloqueo.activo(self.settings)
+        if hasta is not None:
+            raise BloqueoIpError(reuters_bloqueo.frase_pausa(hasta))
+        super().open()
+
+    def bloqueo_ip(self) -> bool:
+        """True si la página actual es el bloqueo de IP de DataDome (no un captcha).
+
+        Mira todos los marcos: la URL ``captcha-delivery.com`` con ``t=bv`` o el
+        texto «restringido temporalmente» / «temporarily restricted». Un marco
+        que falla al leerse no cuenta como bloqueo; se pasa al siguiente.
+        """
+        try:
+            marcos = list(self.page.frames)
+        except Exception as exc:  # noqa: BLE001 - sin marcos legibles no se inventa un bloqueo
+            log.warning("Reuters: no se pudieron leer los marcos de la página: %s", exc)
+            return False
+        return any(_marco_bloqueado(marco) for marco in marcos)
 
     def _looks_logged_in(self) -> bool:
         return "/login" not in self.page.url and "auth.thomsonreuters.com" not in self.page.url
@@ -312,6 +356,10 @@ class ReutersAdapter(LiveAdapter):
         se clasifica ANTES de reventar: cada caso sale con su nombre, con su
         reintentable y, cuando toca, con los días que aguantó la sesión.
         """
+        if self.bloqueo_ip():
+            # Antes que nada: ni confirmar caída ni diagnóstico, que son más visitas.
+            return reuters_bloqueo.error_por_bloqueo(self.settings, "búsqueda")
+
         try:
             estado = self.estado_sesion()
         except Exception:  # noqa: BLE001 - el clasificador nunca manda el desenlace
@@ -427,6 +475,34 @@ class ReutersAdapter(LiveAdapter):
             a.captured_at is not None and _aware(a.captured_at) <= since_aware
             for a in collected.values()
         )
+
+
+def _url_es_bloqueo(url: str | None) -> bool:
+    """¿Es una URL de captcha-delivery.com con ``t=bv``? (``t=fe`` no lo es)."""
+    partes = urlsplit(url or "")
+    host = partes.hostname or ""
+    if host != DOMINIO_DATADOME and not host.endswith("." + DOMINIO_DATADOME):
+        return False
+    return TIPO_BLOQUEO in parse_qs(partes.query).get(PARAMETRO_TIPO, [])
+
+
+def _marco_bloqueado(marco) -> bool:
+    """¿Este marco delata el bloqueo, por su URL o por su texto? Si falla, no."""
+    try:
+        if _url_es_bloqueo(marco.url):
+            return True
+    except Exception as exc:  # noqa: BLE001 - un marco ilegible no cuenta
+        log.warning("Reuters: no se pudo leer la URL de un marco: %s", exc)
+    try:
+        texto = (marco.inner_text("body", timeout=ESPERA_TEXTO_MARCO_MS) or "").lower()
+    except Exception as exc:  # noqa: BLE001 - un marco ilegible no cuenta
+        log.warning("Reuters: no se pudo leer el texto de un marco: %s", exc)
+        return False
+    # La página de bloqueo es corta; en una página normal larga (una rejilla
+    # de fotos, un pie con esas palabras) el texto no basta para pausar 24 h.
+    if len(texto) > MAX_TEXTO_BLOQUEO:
+        return False
+    return any(marca in texto for marca in TEXTOS_BLOQUEO)
 
 
 def _url_sin_query(url: str | None) -> str | None:

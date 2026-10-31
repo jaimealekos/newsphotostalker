@@ -95,6 +95,9 @@ class RunResult:
     #: Sirve para que el lote lo deseche si otra búsqueda de la MISMA agencia
     #: salió bien: la sesión es de toda la agencia.
     sin_sesion: bool = False
+    #: El fallo fue un ``BloqueoIpError``: la IP está bloqueada y la pausa ya
+    #: avisó al abrirse. No cuenta ni como fallo ni como éxito de la agencia.
+    bloqueo_ip: bool = False
 
 
 def run_search(
@@ -297,12 +300,13 @@ def _run_search_locked(search_id: int, limit: int, since, page_cap, avisa: bool 
         try:
             con_reintento(_una_pasada, f"{agency}/{query}")
         except Exception as exc:  # noqa: BLE001
-            from .live_base import SinSesionError  # aquí dentro: evita el ciclo
+            from .live_base import BloqueoIpError, SinSesionError  # aquí dentro: evita el ciclo
 
             result.status = "error"
             result.message = f"{type(exc).__name__}: {exc}"
             result.errors.append(traceback.format_exc(limit=3))
             result.sin_sesion = isinstance(exc, SinSesionError)
+            result.bloqueo_ip = isinstance(exc, BloqueoIpError)
             if es_http:
                 bloqueada_hasta = _registra_si_bloqueo(agency, exc)
                 if bloqueada_hasta is not None:
@@ -465,6 +469,9 @@ def _avisa_del_lote(resultados: list[tuple[str, RunResult]]) -> None:
         # avisaba; convertir un borrado en «la agencia ha dejado de funcionar»
         # sería una regresión. Ni fallo ni éxito: fuera del veredicto.
         suyos = [r for r in suyos if r.message != "search not found"]
+        # Lo mismo con el bloqueo de IP: ya avisó reuters_bloqueo.anota, y ni es
+        # un fallo nuevo de la agencia ni una prueba de que funcione (no rearma).
+        suyos = [r for r in suyos if not r.bloqueo_ip]
         if not suyos:
             continue
         fallidas = [r for r in suyos if r.status == "error"]
@@ -500,7 +507,7 @@ def _avisa_de_un_run(settings, agency: str, result: RunResult) -> None:
     El primer fallo, en cambio, debe salir también por aquí; los repetidos ya
     los silencia el flanco.
     """
-    if result.status != "error":
+    if result.status != "error" or result.bloqueo_ip:  # el bloqueo ya avisó solo
         return
     try:
         alerts.record_run(settings, agency, False, result.message or None)

@@ -113,6 +113,10 @@ class _Adaptador:
     def estado_sesion(self):
         return "caida" if "/login" in self.page.url else "viva"
 
+    def bloqueo_ip(self):
+        return False
+
+
     def close(self):
         self.cerrado = True
 

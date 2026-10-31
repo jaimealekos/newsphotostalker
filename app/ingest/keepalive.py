@@ -49,7 +49,7 @@ from pathlib import Path
 from .. import alerts
 from .._vendor.webstalker import schedule
 from ..config import get_settings
-from . import cookies_auth, reuters_autologin
+from . import cookies_auth, reuters_autologin, reuters_bloqueo
 from .reuters_login import instrucciones_login
 from .runner import _RUN_LOCK
 
@@ -329,6 +329,15 @@ def keepalive_reuters() -> None:
     if not cred.enabled or not hay_sesion_guardada(settings):
         return
 
+    # IP bloqueada por DataDome: ni se abre el navegador (cada visita puede
+    # alargar el bloqueo) ni se avisa; la pausa ya avisó al abrirse. La señal
+    # sí se marca: el keep-alive corrió, y el vigilante no debe acusarle.
+    hasta = reuters_bloqueo.activo(settings)
+    if hasta is not None:
+        marca_senal(settings, motivo="pausa por bloqueo de IP")
+        log.info("keepalive: %s", reuters_bloqueo.frase_pausa(hasta))
+        return
+
     # Si la sesión acaba de ejercitarse (este mismo keep-alive, o una búsqueda
     # real vía sesion_ejercitada), lanzar otro navegador no aporta nada.
     minutos = settings.reuters_keepalive_minutes or 60
@@ -351,6 +360,13 @@ def keepalive_reuters() -> None:
         en_hilo_sin_bucle(_keepalive_locked, settings, cred)
 
 
+def _sale_por_bloqueo(settings) -> None:
+    """El keep-alive ha visto el bloqueo de IP: abre la pausa y deja señal."""
+    reuters_bloqueo.anota(settings, "keep-alive")
+    marca_senal(settings, motivo="bloqueo de IP")
+    log.warning("keepalive: Reuters ha bloqueado la IP; no se toca hasta que acabe la pausa")
+
+
 def _keepalive_locked(settings, cred) -> None:
     """El trabajo del keep-alive. Se llama con el lock tomado y en hilo limpio."""
     from .reuters import ReutersAdapter
@@ -362,6 +378,12 @@ def _keepalive_locked(settings, cred) -> None:
         page = adapter.page
         page.goto(WARM_URL, wait_until="domcontentloaded")
         page.wait_for_timeout(3000)
+
+        # El bloqueo de IP va ANTES de clasificar: no es sesión caída ni captcha,
+        # y tratarlo como tal daría sospecha, aviso falso o login automático.
+        if adapter.bloqueo_ip():
+            _sale_por_bloqueo(settings)
+            return
 
         # Quién decide es el CLASIFICADOR del adaptador, no la URL a secas:
         # DataDome sirve su challenge en la misma URL, así que mirar solo la URL
@@ -381,8 +403,12 @@ def _keepalive_locked(settings, cred) -> None:
             try:
                 adapter.search(kind="text", query=WARM_QUERY, since=None, limit=1)
             except Exception as exc:  # noqa: BLE001
-                from .live_base import SinSesionError  # aquí dentro: evita el ciclo
+                from .live_base import BloqueoIpError, SinSesionError  # aquí dentro: evita el ciclo
 
+                if isinstance(exc, BloqueoIpError):  # la búsqueda vio el bloqueo y lo anotó
+                    marca_senal(settings, motivo="bloqueo de IP")
+                    log.warning("keepalive: %s", exc)
+                    return
                 ya_confirmada = isinstance(exc, SinSesionError)
                 # Que la búsqueda tropiece puede ser el muro apareciendo a mitad,
                 # o la sesión cayéndose en la propia URL de búsqueda (search() ya

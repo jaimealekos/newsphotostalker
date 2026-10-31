@@ -73,6 +73,10 @@ class FakeAdapter:
     def _datadome_challenge(self):
         return self._challenge
 
+    def bloqueo_ip(self):
+        return False
+
+
     def estado_sesion(self):
         # Réplica del clasificador real (hay tests del de verdad más abajo):
         # el login manda; con URL de logueado, el contenido decide.

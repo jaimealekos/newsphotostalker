@@ -149,7 +149,9 @@ sesión con *exportar sesión* / *importar sesión*. Todo el detalle, en el
 [manual](MANUAL.md). En un servidor **Docker**, si el CAPTCHA frena el login
 automático, el aviso lleva un enlace al panel (`/reuters/asistido`): lo abres,
 resuelves el CAPTCHA en noVNC y el programa hace el resto; de reserva,
-`sh deploy/docker/login_novnc.sh`.
+`sh deploy/docker/login_novnc.sh`. Si DataDome bloquea la IP del servidor («acceso
+restringido temporalmente», que no es un captcha), la app deja de tocar Reuters
+`reuters_bloqueo_pausa_horas` (24 por defecto), avisa una vez y vuelve sola.
 
 ---
 

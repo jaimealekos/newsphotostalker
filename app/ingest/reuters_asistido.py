@@ -34,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import alerts
-from . import keepalive, reuters_autologin
+from . import keepalive, reuters_autologin, reuters_bloqueo
 from .reuters_autologin import (
     CLAVE_ENVIADA,
     LOGIN_URL,
@@ -43,6 +43,7 @@ from .reuters_autologin import (
     SEL_FORM_USUARIO,
     SEL_USUARIO,
 )
+from .live_base import BloqueoIpError
 from .runner import _RUN_LOCK
 
 log = logging.getLogger("reuters_asistido")
@@ -182,6 +183,13 @@ def arranca(settings) -> dict:
     with _CERROJO:
         if _ESTADO.activo:
             return _ESTADO.como_dict()
+        hasta = reuters_bloqueo.activo(settings)
+        if hasta is not None:  # IP bloqueada: no se lanza nada, ni siquiera el VNC
+            _ESTADO.fase = ERROR
+            _ESTADO.mensaje = reuters_bloqueo.frase_pausa(hasta)
+            _ESTADO.actualizado = datetime.now(timezone.utc)
+            _ESTADO.vnc_listo = False
+            return _ESTADO.como_dict()
         _CLAVE_VNC = None
         _ESTADO.vnc_listo = False
         _ESTADO.fase = ARRANCANDO
@@ -310,6 +318,8 @@ def _flujo(settings) -> None:
             final = (OK, "sesión de Reuters rehecha; las búsquedas siguen")
         else:
             final = (CADUCADO, f"caducado tras {minutos} min; vuelve a abrir el enlace")
+    except BloqueoIpError as exc:  # visto a mitad: la pausa ya está anotada
+        final = (ERROR, str(exc))
     except Exception as exc:  # noqa: BLE001 - el flujo nunca tumba el servidor
         detalle = _limpia(f"{type(exc).__name__}: {exc}", cred, clave_vnc)
         log.error("login asistido de Reuters falló: %s", detalle)
@@ -345,6 +355,8 @@ def _conduce(settings, adapter, cred, limite: float) -> bool:
     while _ahora() < limite:
         if _ha_entrado(adapter):
             return True
+        if adapter.bloqueo_ip():  # no es un captcha: nadie lo pasa, se acaba ya
+            raise reuters_bloqueo.error_por_bloqueo(settings, "login asistido")
         if reuters_autologin._hay_captcha(adapter):
             _pone(CAPTCHA, "resuelve el captcha en la ventana de noVNC")
         else:

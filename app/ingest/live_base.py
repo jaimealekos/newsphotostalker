@@ -254,6 +254,17 @@ class SinSesionError(LiveAdapterError):
     reintentable = False
 
 
+class BloqueoIpError(LiveAdapterError):
+    """Reuters tiene bloqueada la IP del servidor: no se toca hasta que acabe la pausa.
+
+    No es un captcha ni lo arregla nadie: reintentar solo alarga el bloqueo. El
+    aviso ya salió al abrirse la pausa (reuters_bloqueo.anota), así que el
+    runner no lo repite como «agencia caída».
+    """
+
+    reintentable = False
+
+
 class LiveAdapter(BaseAdapter):
     """Playwright-backed base (perfil persistente, sin ventanas por defecto)."""
 

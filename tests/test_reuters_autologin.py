@@ -98,6 +98,10 @@ class _Adaptador:
     def _datadome_challenge(self):
         return False  # como el real, que se traga los fallos: no debe usarse para decidir
 
+    def bloqueo_ip(self):
+        return False
+
+
     def estado_sesion(self):
         return self._estado
 
@@ -332,6 +336,10 @@ class _AdaptadorCaido:
 
     def estado_sesion(self):
         return "caida"
+
+    def bloqueo_ip(self):
+        return False
+
 
     def confirma_caida(self):
         return True

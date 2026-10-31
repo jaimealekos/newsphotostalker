@@ -252,6 +252,21 @@ caído la rehace él solo, con estos frenos:
 - Si teclea la contraseña y no entra, no vuelve a intentarlo hasta que entres tú a
   mano una vez.
 
+**Bloqueo de IP.** A veces DataDome bloquea la IP del servidor y muestra «El acceso
+está restringido temporalmente» (visto el 31-10-2026). No es un captcha: nadie puede
+pasarlo, ni a mano ni en automático, y cada visita mientras dura puede alargarlo.
+Cuando el keep-alive, una búsqueda o el login asistido lo ven, la app deja de tocar
+Reuters durante `reuters_bloqueo_pausa_horas` (entero >= 1, 24 por defecto) y manda un
+único aviso, «Reuters ha bloqueado la IP del servidor». No hay que hacer nada:
+
+- Durante la pausa el keep-alive no abre el navegador, las búsquedas de Reuters
+  fallan al momento con el mensaje «Reuters ha bloqueado la IP; espera hasta <hora>»
+  (sin el aviso de «Reuters ha dejado de funcionar») y el login asistido no arranca.
+- La pausa está en `data/reuters_bloqueo.json` y caduca sola; no se alarga si se
+  vuelve a ver el bloqueo. Al acabar, el keep-alive vuelve a mirar.
+- Un `reuters_bloqueo.json` ilegible cuenta como pausa activa hasta 24 h después de
+  modificarlo (ante la duda, no se toca Reuters).
+
 **Login asistido (Docker).** Si la sesión cae y el login automático se topa con el
 CAPTCHA, el aviso de sesión caducada lleva un enlace al panel
 (`<panel_url>/reuters/asistido`; sin `panel_url`, solo la ruta). Ábrelo cuando
