@@ -104,13 +104,8 @@ def fetch(
     method: str = "GET",
     data: str | None = None,
     user_agent: str | None = None,
-    proxy: str | None = None,
 ) -> bytes:
-    """Fetch a URL, returning the body bytes. Raises FetchError on failure.
-
-    ``proxy``: URL http(s) de un proxy por el que sale la petición; None usa la
-    conexión directa (o el HTTPS_PROXY del entorno, como siempre en curl).
-    """
+    """Fetch a URL, returning the body bytes. Raises FetchError on failure."""
     cmd = [
         "curl",
         "--silent",
@@ -120,8 +115,6 @@ def fetch(
         "--user-agent", user_agent or current_user_agent(),
         "--write-out", "\n%{http_code}\n%header{retry-after}",
     ]
-    if proxy:
-        cmd += ["--proxy", proxy]
     if method != "GET":
         cmd += ["--request", method]
     if data is not None:

@@ -51,7 +51,8 @@ disco con pie de foto, autor, crédito y fecha.
   agencias no publican más deprisa.
 - 🛡️ **Retroceso ante un freno**: un 429 o un 403 deja a esa agencia en espera
   (de 30 min a 24 h) y el resto del lote se la salta sin tocar la red.
-- 🔀 **Proxy HTTP opcional por agencia** para Getty/AFP (`agencies.getty.proxy`).
+- 🧩 **Módulo de descarga propio** para Getty/AFP: `agencies.getty.fetcher` apunta
+  a un `.py` con `fetch(url, timeout) -> (código, cuerpo)`.
 - 🤖 **User-Agent de Chrome al día** solo (API de Google como mucho una vez por
   semana; sin red, estimada).
 - 🖥️ Funciona en **Windows, macOS y Linux**. Sin instalar nada.

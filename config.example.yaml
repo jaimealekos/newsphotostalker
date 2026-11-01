@@ -82,7 +82,7 @@ agencies:
     enabled: true
     username: null      # las previews con marca de agua no necesitan login
     password: null
-    proxy: null         # opcional: proxy http(s)://host:puerto por el que salen sus peticiones
+    fetcher: null       # opcional: fichero .py propio (relativo a data_dir) con fetch(url, timeout)
 
 # Aviso opcional cuando algo se rompe (disparo por flanco: un aviso en el PRIMER
 # fallo tras funcionar; se rearma al recuperarse). webhook_url recibe un POST

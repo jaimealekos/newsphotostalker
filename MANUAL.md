@@ -194,13 +194,22 @@ adelanto igual o mayor que la cadencia, se acota a la mitad y te avisa en el
 registro. El «actualizar todas ahora» no mueve la cadena: el próximo disparo
 programado sigue donde estaba.
 
-## Proxy por agencia
+## Módulo de descarga propio
 
-Getty y AFP pueden sacar sus peticiones por un proxy HTTP propio: en
-`config.local.yaml`, `agencies.getty.proxy: http://host:puerto`. Sin él, la
-conexión es directa. Lo que haga ese proxy es cosa de quien lo pone; el programa
-solo le entrega las peticiones. Un valor que no empiece por `http://` o
-`https://` impide arrancar con un error que nombra la clave.
+Getty y AFP pueden pedir páginas y fotos con un módulo Python tuyo en vez de con
+curl. En `config.local.yaml`, `agencies.getty.fetcher: mio.py` (ruta relativa a
+`data_dir`; en Docker, dentro de `data/`). El fichero define:
+
+```python
+def fetch(url: str, timeout: int) -> tuple[int, bytes]:
+    ...  # devuelve (código HTTP, cuerpo)
+```
+
+Lo que haga dentro es cosa de quien lo escribe; el programa solo lo carga. Un
+403 o 429 que devuelva pone a la agencia en retroceso como siempre. Si el
+fichero no existe, no define `fetch` o lanza una excepción, la búsqueda falla
+con un error que nombra el módulo. Sin el ajuste, curl de serie. Las
+dependencias que importe el módulo tienen que estar instaladas en el contenedor.
 
 ## Cuando una agencia te frena
 

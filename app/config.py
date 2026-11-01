@@ -86,9 +86,9 @@ class AgencyCredentials:
     enabled: bool = True
     username: str | None = None
     password: str | None = None
-    # Proxy HTTP(S) opcional por el que salen las peticiones de esta agencia
-    # (solo adaptadores por HTTP: Getty/AFP). None = conexión directa.
-    proxy: str | None = None
+    # Fichero .py propio con ``fetch(url, timeout) -> (código, cuerpo)`` por el
+    # que se piden páginas y fotos (solo Getty/AFP). None = curl de serie.
+    fetcher: str | None = None
 
     @property
     def has_login(self) -> bool:
@@ -327,12 +327,22 @@ def _asistido_minutos(raw: object) -> int:
 
 
 def _url_opcional(nombre: str, raw: object) -> str | None:
-    """Valida una URL opcional (``novnc_url``, ``panel_url``, ``proxy``): http(s) o nada."""
+    """Valida una URL opcional (``novnc_url``, ``panel_url``): texto http(s) o nada."""
     if raw is None:
         return None
     if not isinstance(raw, str) or not raw.startswith(("http://", "https://")):
         raise ValueError(f"{nombre} debe ser una URL http:// o https://, no {raw!r}")
     return raw
+
+
+def _fetcher_propio(agency: str, raw: object, data_dir: Path) -> str | None:
+    """Ruta absoluta del módulo de descarga propio; relativa, cuelga de ``data_dir``."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not raw.endswith(".py"):
+        raise ValueError(f"agencies.{agency}.fetcher debe ser la ruta de un fichero .py, no {raw!r}")
+    path = Path(raw)
+    return str(path if path.is_absolute() else (data_dir / path).resolve())
 
 
 def _env_override(agency: str, cred: AgencyCredentials) -> AgencyCredentials:
@@ -365,7 +375,7 @@ def get_settings() -> Settings:
             enabled=bool(conf.get("enabled", True)),
             username=conf.get("username"),
             password=conf.get("password"),
-            proxy=_url_opcional(f"agencies.{name}.proxy", conf.get("proxy")),
+            fetcher=_fetcher_propio(name, conf.get("fetcher"), data_dir),
         )
         agencies[name] = _env_override(name, cred)
 

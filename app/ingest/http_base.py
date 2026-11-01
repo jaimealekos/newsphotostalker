@@ -3,7 +3,8 @@
 Getty (and AFP through it) serve fully server-rendered search pages, so plain
 HTTP requests are enough — much lighter and more reliable on a server than
 driving Chromium. Fetching goes through :mod:`.fetcher` (system curl), which
-is the one HTTP stack Getty's bot protection consistently allows.
+is the one HTTP stack Getty's bot protection consistently allowed. Si la
+agencia configura ``fetcher``, se usa ese módulo propio (ver :mod:`.fetch_externo`).
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from .._vendor.webstalker import jitter
 from .base import BaseAdapter, DownloadedFiles, RawAsset
+from . import fetch_externo
 from .fetcher import FetchError, fetch, fetch_text
 
 
@@ -51,7 +53,9 @@ class HttpAdapter(BaseAdapter):
 
     def get_html(self, url: str) -> str:
         try:
-            return fetch_text(url, proxy=self.credentials.proxy)
+            if self.credentials.fetcher:
+                return fetch_externo.baja(self.credentials.fetcher, url).decode("utf-8", errors="replace")
+            return fetch_text(url)
         except FetchError as exc:
             raise HttpAdapterError(
                 f"{self.agency}: {exc}", status=exc.status, retry_after=exc.retry_after
@@ -96,7 +100,9 @@ class HttpAdapter(BaseAdapter):
 
     def _fetch_bytes(self, url: str) -> bytes:
         try:
-            return fetch(url, proxy=self.credentials.proxy)
+            if self.credentials.fetcher:
+                return fetch_externo.baja(self.credentials.fetcher, url)
+            return fetch(url)
         except FetchError as exc:
             raise HttpAdapterError(
                 f"{self.agency}: {exc}", status=exc.status, retry_after=exc.retry_after
