@@ -185,6 +185,16 @@ class Asset(Base):
     search: Mapped["Search"] = relationship(back_populates="assets")
 
 
+# Intervalo mínimo del refresco global, en horas. Las agencias no publican tan
+# deprisa como para justificar más, y cada lote les cuesta tráfico (01-11-2026).
+MIN_REFRESH_HOURS = 24
+
+
+def refresh_hours(every: int, unit: str) -> int:
+    """Horas que suma un intervalo de ``every`` horas (``hours``) o días (``days``)."""
+    return every * 24 if unit == "days" else every
+
+
 class AppSettings(Base):
     """Ajustes globales del panel (fila única, id=1)."""
 
@@ -194,8 +204,9 @@ class AppSettings(Base):
     # Cuántas fotos por página en la vista de una búsqueda.
     photos_per_page: Mapped[int] = mapped_column(Integer, default=60)
     # Refresco GLOBAL: todas las búsquedas se ejecutan juntas cada
-    # ``refresh_every`` (horas o días) empezando a las HH:MM.
-    refresh_every: Mapped[int] = mapped_column(Integer, default=12)
+    # ``refresh_every`` (horas o días) empezando a las HH:MM. Nunca menos de
+    # MIN_REFRESH_HOURS: más a menudo solo carga a las agencias.
+    refresh_every: Mapped[int] = mapped_column(Integer, default=MIN_REFRESH_HOURS)
     refresh_unit: Mapped[str] = mapped_column(String(10), default="hours")  # hours|days
     refresh_start_hour: Mapped[int] = mapped_column(Integer, default=6)
     refresh_start_minute: Mapped[int] = mapped_column(Integer, default=0)

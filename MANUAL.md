@@ -176,6 +176,9 @@ Botón **+ Nueva búsqueda**. Campos:
 
 El refresco es **global**: todas las búsquedas activas se ejecutan **juntas**. En
 *ajustes* configuras **cada cuánto** (X horas o X días) y **a partir de qué hora**.
+El mínimo es **cada 24 horas** (o 1 día): el panel rechaza un intervalo menor, y si
+la base guardaba uno antiguo más corto, el programa usa 24 horas y lo anota en el log.
+Las agencias no publican tan deprisa, y cada lote les cuesta tráfico.
 
 - **Ejecutar una ahora**: botón ↻ en la portada o en la vista de la búsqueda.
 - **Actualizar todas ahora**: botón en *ajustes*.

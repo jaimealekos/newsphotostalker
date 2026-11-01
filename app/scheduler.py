@@ -22,7 +22,7 @@ from ._vendor.webstalker import jitter
 from .config import get_settings
 from .database import session_scope
 from .ingest.runner import run_all_enabled, run_search
-from .models import AppSettings
+from .models import MIN_REFRESH_HOURS, AppSettings, refresh_hours
 
 #: margen (segundos) por debajo del cual no se adelanta el disparo: pegado a
 #: ``now`` no aporta nada y complica la ventana de ``misfire_grace_time``.
@@ -122,17 +122,21 @@ def _refresh_schedule() -> tuple[timedelta, datetime, str]:
     """(intervalo, ancla, resumen) del refresco global, leídos de AppSettings."""
     with session_scope() as session:
         cfg = session.get(AppSettings, 1)
-        every = cfg.refresh_every if cfg else 12
+        every = cfg.refresh_every if cfg else MIN_REFRESH_HOURS
         unit = cfg.refresh_unit if cfg else "hours"
         hh = cfg.refresh_start_hour if cfg else 6
         mm = cfg.refresh_start_minute if cfg else 0
         resumen = cfg.refresh_summary() if cfg else "por defecto"
 
-    if unit == "days":
-        interval = timedelta(days=max(1, every))
-    else:
-        interval = timedelta(hours=max(1, every))
-    return interval, _anchor(hh, mm), resumen
+    horas = refresh_hours(max(1, every), unit)
+    if horas < MIN_REFRESH_HOURS:
+        log.warning(
+            "refresco guardado cada %s h, por debajo del mínimo: se usa cada %s h; "
+            "corrígelo en ajustes", horas, MIN_REFRESH_HOURS,
+        )
+        horas = MIN_REFRESH_HOURS
+        resumen = f"cada {MIN_REFRESH_HOURS} hora(s) (mínimo), desde las {hh:02d}:{mm:02d}"
+    return timedelta(hours=horas), _anchor(hh, mm), resumen
 
 
 def _jitter_minutos(minutos: int, interval: timedelta) -> int:

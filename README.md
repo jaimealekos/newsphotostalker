@@ -48,7 +48,7 @@ your disk with captions, bylines, credits and dates.
 - 🗑️ **Retention** by time (months) or by disk space (MB), purged automatically.
 - 🕒 **A gentle schedule**: refreshes start up to `refresh_jitter_minutes`
   minutes early at random, so the traffic is not a metronome — never later than
-  expected.
+  expected. At most once every 24 hours: agencies don't publish faster than that.
 - 🛡️ **Backs off when pushed back**: a 429 or 403 puts that agency in a cooldown
   (30 min → 24 h), and the rest of the batch skips it without touching the
   network.

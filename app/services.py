@@ -18,6 +18,7 @@ from .models import (
     GRUPO_POR_DEFECTO,
     KIND_PHOTOGRAPHER,
     KIND_TEXT,
+    MIN_REFRESH_HOURS,
     RETENTION_SIZE,
     RETENTION_TIME,
     AppSettings,
@@ -26,6 +27,7 @@ from .models import (
     Search,
     SearchGroup,
     User,
+    refresh_hours,
     utcnow,
 )
 
@@ -362,12 +364,24 @@ def get_app_settings(session: Session) -> AppSettings:
     return cfg
 
 
+class RefreshTooShortError(ValueError):
+    """El intervalo de refresco pedido es menor que MIN_REFRESH_HOURS."""
+
+
 def update_app_settings(session: Session, form: dict) -> AppSettings:
     cfg = get_app_settings(session)
     cfg.photos_per_page = max(1, min(500, _to_int(form.get("photos_per_page"), cfg.photos_per_page)))
-    cfg.refresh_every = max(1, _to_int(form.get("refresh_every"), cfg.refresh_every))
+    every = max(1, _to_int(form.get("refresh_every"), cfg.refresh_every))
     unit = str(form.get("refresh_unit") or cfg.refresh_unit)
-    cfg.refresh_unit = unit if unit in ("hours", "days") else "hours"
+    unit = unit if unit in ("hours", "days") else "hours"
+    if refresh_hours(every, unit) < MIN_REFRESH_HOURS:
+        raise RefreshTooShortError(
+            f"El refresco no puede ser más frecuente que cada {MIN_REFRESH_HOURS} horas "
+            f"(pedido: cada {every} {'días' if unit == 'days' else 'horas'}). "
+            f"Pon {MIN_REFRESH_HOURS} horas o más, o 1 día o más."
+        )
+    cfg.refresh_every = every
+    cfg.refresh_unit = unit
     cfg.refresh_start_hour = max(0, min(23, _to_int(form.get("refresh_start_hour"), cfg.refresh_start_hour)))
     cfg.refresh_start_minute = max(0, min(59, _to_int(form.get("refresh_start_minute"), cfg.refresh_start_minute)))
     session.commit()

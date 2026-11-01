@@ -47,7 +47,8 @@ disco con pie de foto, autor, crédito y fecha.
 - ⤓ **Rellenar histórico**: baja hacia atrás hasta donde llegue tu retención.
 - 🗑️ **Retención** por tiempo (meses) o por espacio (MB), con purga automática.
 - 🕒 **Refresco sin metrónomo**: se adelanta al azar hasta `refresh_jitter_minutes`
-  minutos, nunca más tarde de lo esperado.
+  minutos, nunca más tarde de lo esperado. Como mucho una vez cada 24 horas: las
+  agencias no publican más deprisa.
 - 🛡️ **Retroceso ante un freno**: un 429 o un 403 deja a esa agencia en espera
   (de 30 min a 24 h) y el resto del lote se la salta sin tocar la red.
 - 🤖 **User-Agent de Chrome al día** solo (API de Google como mucho una vez por

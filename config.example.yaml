@@ -17,7 +17,8 @@ data_dir: ./data
 db_url: sqlite:///./data/app.db
 
 # Cadencia por defecto (minutos) al crear búsquedas nuevas. El refresco es GLOBAL
-# (todas a la vez) y se configura desde el panel → ajustes.
+# (todas a la vez) y se configura desde el panel → ajustes; nunca más a menudo que
+# cada 24 horas.
 default_cadence_minutes: 360
 
 # Adelanto aleatorio (minutos) del refresco global. Este dispara en la rejilla

@@ -30,7 +30,9 @@
       <input class="num-sm" type="number" name="refresh_start_minute" min="0" max="59" value="{{ '%02d'|format(app_settings.refresh_start_minute) }}">
     </div>
     <p class="muted small">Ahora: <strong>{{ app_settings.refresh_summary() }}</strong>. Todas las búsquedas
-      activas se actualizan juntas; puedes refrescar una al momento con el botón ↻ de cada búsqueda.</p>
+      activas se actualizan juntas; puedes refrescar una al momento con el botón ↻ de cada búsqueda.
+      El mínimo es cada 24 horas (o 1 día).</p>
+    {% if aviso_msg %}<p class="small"><strong>{{ aviso_msg }}</strong></p>{% endif %}
     <div class="form-actions">
       <button type="submit" class="btn btn-primary">Guardar ajustes</button>
     </div>

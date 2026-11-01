@@ -519,6 +519,7 @@ def settings_page(
     db: Session = Depends(get_db),
     user: User = Depends(require_user),
     sesion: str = "",
+    aviso: str = "",
 ):
     creds = {}
     for agency in ["ap", "reuters", "getty"]:
@@ -553,6 +554,8 @@ def settings_page(
             en_docker=en_docker(),
             # Resultado de exportar/importar la sesión, si se acaba de intentar.
             sesion_msg=sesion,
+            # Motivo por el que se rechazaron los ajustes generales, si los hubo.
+            aviso_msg=aviso,
             data_dir=str(settings.data_dir),
             user=user,
         ),
@@ -569,13 +572,17 @@ def update_global_settings(
     refresh_start_hour: str = Form(""),
     refresh_start_minute: str = Form("0"),
 ):
-    services.update_app_settings(db, {
-        "photos_per_page": photos_per_page,
-        "refresh_every": refresh_every,
-        "refresh_unit": refresh_unit,
-        "refresh_start_hour": refresh_start_hour,
-        "refresh_start_minute": refresh_start_minute,
-    })
+    try:
+        services.update_app_settings(db, {
+            "photos_per_page": photos_per_page,
+            "refresh_every": refresh_every,
+            "refresh_unit": refresh_unit,
+            "refresh_start_hour": refresh_start_hour,
+            "refresh_start_minute": refresh_start_minute,
+        })
+    except services.RefreshTooShortError as exc:
+        db.rollback()
+        return RedirectResponse(f"/settings?aviso={quote(str(exc))}", status_code=303)
     return RedirectResponse("/settings", status_code=303)
 
 
