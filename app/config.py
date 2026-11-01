@@ -86,6 +86,9 @@ class AgencyCredentials:
     enabled: bool = True
     username: str | None = None
     password: str | None = None
+    # Proxy HTTP(S) opcional por el que salen las peticiones de esta agencia
+    # (solo adaptadores por HTTP: Getty/AFP). None = conexión directa.
+    proxy: str | None = None
 
     @property
     def has_login(self) -> bool:
@@ -324,7 +327,7 @@ def _asistido_minutos(raw: object) -> int:
 
 
 def _url_opcional(nombre: str, raw: object) -> str | None:
-    """Valida una URL opcional (``novnc_url``, ``panel_url``): texto http(s) o nada."""
+    """Valida una URL opcional (``novnc_url``, ``panel_url``, ``proxy``): http(s) o nada."""
     if raw is None:
         return None
     if not isinstance(raw, str) or not raw.startswith(("http://", "https://")):
@@ -362,6 +365,7 @@ def get_settings() -> Settings:
             enabled=bool(conf.get("enabled", True)),
             username=conf.get("username"),
             password=conf.get("password"),
+            proxy=_url_opcional(f"agencies.{name}.proxy", conf.get("proxy")),
         )
         agencies[name] = _env_override(name, cred)
 

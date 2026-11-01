@@ -194,6 +194,14 @@ adelanto igual o mayor que la cadencia, se acota a la mitad y te avisa en el
 registro. El «actualizar todas ahora» no mueve la cadena: el próximo disparo
 programado sigue donde estaba.
 
+## Proxy por agencia
+
+Getty y AFP pueden sacar sus peticiones por un proxy HTTP propio: en
+`config.local.yaml`, `agencies.getty.proxy: http://host:puerto`. Sin él, la
+conexión es directa. Lo que haga ese proxy es cosa de quien lo pone; el programa
+solo le entrega las peticiones. Un valor que no empiece por `http://` o
+`https://` impide arrancar con un error que nombra la clave.
+
 ## Cuando una agencia te frena
 
 Si AP, Getty o AFP contestan **429** (demasiadas peticiones) o **403** (muro

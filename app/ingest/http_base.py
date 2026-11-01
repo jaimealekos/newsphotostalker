@@ -51,7 +51,7 @@ class HttpAdapter(BaseAdapter):
 
     def get_html(self, url: str) -> str:
         try:
-            return fetch_text(url)
+            return fetch_text(url, proxy=self.credentials.proxy)
         except FetchError as exc:
             raise HttpAdapterError(
                 f"{self.agency}: {exc}", status=exc.status, retry_after=exc.retry_after
@@ -96,7 +96,7 @@ class HttpAdapter(BaseAdapter):
 
     def _fetch_bytes(self, url: str) -> bytes:
         try:
-            return fetch(url)
+            return fetch(url, proxy=self.credentials.proxy)
         except FetchError as exc:
             raise HttpAdapterError(
                 f"{self.agency}: {exc}", status=exc.status, retry_after=exc.retry_after

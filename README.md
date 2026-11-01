@@ -52,6 +52,7 @@ your disk with captions, bylines, credits and dates.
 - 🛡️ **Backs off when pushed back**: a 429 or 403 puts that agency in a cooldown
   (30 min → 24 h), and the rest of the batch skips it without touching the
   network.
+- 🔀 **Optional per-agency HTTP proxy** for Getty/AFP (`agencies.getty.proxy`).
 - 🤖 **A Chrome User-Agent that keeps itself current** (resolved from Google's
   version API at most once a week, estimated offline).
 - 🖥️ Runs on **Windows, macOS and Linux**. Nothing to install.

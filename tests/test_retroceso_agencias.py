@@ -232,11 +232,11 @@ def test_split_response_con_curl_viejo_que_imprime_el_marcador():
 def test_http_adapter_error_conserva_codigo_y_retry_after(monkeypatch):
     from app.ingest import ap, http_base
 
-    def _revienta(url):
+    def _revienta(url, **_):
         raise fetcher.FetchError(url, 429, retry_after="60")
 
     monkeypatch.setattr(http_base, "fetch_text", _revienta)
-    adapter = ap.APAdapter(SimpleNamespace(), SimpleNamespace())
+    adapter = ap.APAdapter(SimpleNamespace(), SimpleNamespace(proxy=None))
     with pytest.raises(HttpAdapterError) as e:
         adapter.get_html("https://x")
     assert (e.value.status, e.value.retry_after) == (429, "60")
