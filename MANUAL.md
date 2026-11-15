@@ -32,7 +32,10 @@ la carpeta está todo a la vista: `python\`, `app\`, `run.py`.
 
 ¿Algo falla y quieres ver qué pasa por dentro? `newsphotostalker (consola).bat`
 arranca igual pero con ventana, enseñando el detalle; y el registro queda
-siempre en `data/newsphotostalker.log`, se use el lanzador que se use.
+siempre en `data/newsphotostalker.log`, se use el lanzador que se use, también
+con Docker (sobrevive a recrear el contenedor, que se lleva `docker compose
+logs`). Cada línea lleva fecha y hora; el fichero rota a los 10 MB y se guardan
+los 5 anteriores (`newsphotostalker.log.1` … `.5`).
 
 Junto al `.bat` aparecen, la primera vez:
 

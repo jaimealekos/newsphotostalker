@@ -78,7 +78,8 @@ No se abre ninguna ventana: el programa vive en el **icono junto al reloj** (en
 macOS, en la barra de menús) y el panel se abre en tu navegador; desde el icono
 se reabre el panel y se sale. Entra con **`admin` / `admin`** y cámbialo en
 *ajustes*. Si algo falla, el lanzador **`(consola)`** arranca con ventana y
-enseña el detalle, y todo queda también en `data/newsphotostalker.log`.
+enseña el detalle, y todo queda también en `data/newsphotostalker.log` (también
+con Docker; rota a los 10 MB y guarda 5 ficheros viejos).
 
 ### macOS: el aviso de la primera vez
 

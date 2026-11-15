@@ -12,7 +12,6 @@ crea en la carpeta ``data/`` junto al ejecutable.
 from __future__ import annotations
 
 import argparse
-import logging
 import socket
 import subprocess  # noqa: F401 - lo usa avisar() en macOS
 import sys
@@ -131,33 +130,15 @@ def avisar(mensaje: str) -> None:
 
 
 def monta_registro(base_dir: Path) -> None:
-    """Log por pantalla y, además, a un fichero.
+    """Log por pantalla y a ``data/newsphotostalker.log`` (ver app/registro.py).
 
     El fichero no es un lujo: arrancando sin consola (que es lo normal desde que
     el programa vive en el icono junto al reloj) la salida estándar no va a
     ninguna parte, y sin esto un fallo no dejaría ni rastro que mirar.
     """
-    formato = logging.Formatter(
-        "%(asctime)s  %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S"
-    )
-    manejadores: list[logging.Handler] = []
-    try:
-        destino = base_dir / "data"
-        destino.mkdir(parents=True, exist_ok=True)
-        fichero = logging.FileHandler(destino / "newsphotostalker.log", encoding="utf-8")
-        fichero.setFormatter(formato)
-        manejadores.append(fichero)
-    except OSError:
-        pass  # sin sitio donde escribir; al menos que quede la consola
-    if sys.stdout is not None:  # con pythonw.exe no hay salida estándar
-        consola = logging.StreamHandler()
-        consola.setFormatter(formato)
-        manejadores.append(consola)
+    from app import registro  # ligero: no carga la app
 
-    raiz = logging.getLogger()
-    raiz.setLevel(logging.INFO)
-    for manejador in manejadores:
-        raiz.addHandler(manejador)
+    registro.monta_registro(base_dir / "data")
 
 
 def main(argv: list[str] | None = None) -> int:

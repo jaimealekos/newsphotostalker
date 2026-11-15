@@ -80,7 +80,8 @@ in the menu bar) and the panel opens in your browser — the icon reopens the
 panel and quits the program. Sign in with **`admin` / `admin`** and change it in
 the settings page. If something goes wrong, the **`(consola)`** launcher starts
 with a visible window showing the details, and everything is also logged to
-`data/newsphotostalker.log`.
+`data/newsphotostalker.log` (with Docker too; it rotates at 10 MB and keeps 5
+old files).
 
 > The panel itself is in Spanish. Wherever this page points you at a button, the
 > label you will actually see on screen is quoted after it — settings is
