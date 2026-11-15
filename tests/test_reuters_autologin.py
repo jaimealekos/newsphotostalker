@@ -386,6 +386,65 @@ def test_keepalive_con_login_ok_no_manda_el_aviso_de_caducada(tmp_path, monkeypa
     assert keepalive.sospecha_pendiente(SimpleNamespace(data_dir=tmp_path)) is None
 
 
+def test_keepalive_con_login_ok_no_llama_falsa_a_la_caida(tmp_path, monkeypatch, caplog):
+    """13-11-2026: tras rehacer la sesión, el log decía «falsa caída descartada…
+    la sesión seguía viva». Estaba caída de verdad; la rehizo el login."""
+    with caplog.at_level(logging.INFO, logger="keepalive"):
+        _keepalive(monkeypatch, tmp_path, Resultado("ok", "sesión rehecha"))
+
+    assert "falsa caída" not in caplog.text
+    assert "seguía viva" not in caplog.text
+
+
+def test_la_vida_de_la_sesion_se_mide_hasta_la_primera_caida(tmp_path, monkeypatch):
+    """13-11-2026: el aviso dijo «aguantó 16,7 días» contando desde el login del
+    27-10, pero la sesión cayó el 01-11 (4,1 días) y siguió caída por el bloqueo
+    de IP. La medida acaba en la primera caída confirmada tras el login."""
+    s = SimpleNamespace(data_dir=tmp_path)
+    ahora = datetime.now(timezone.utc)
+    keepalive._ruta_login_humano(s).write_text(json.dumps({
+        "ultimo_login_humano": (ahora - timedelta(days=16.7)).isoformat(),
+        "via": "login asistido",
+        "caida_confirmada": (ahora - timedelta(days=12.6)).isoformat(),
+    }))
+
+    assert round(keepalive.dias_desde_login_humano(s), 1) == 4.1
+
+
+def test_la_primera_caida_confirmada_queda_anotada_y_no_se_mueve(tmp_path, monkeypatch):
+    s = SimpleNamespace(data_dir=tmp_path)
+    ahora = datetime.now(timezone.utc)
+    caida = (ahora - timedelta(days=12.6)).isoformat(timespec="seconds")
+    keepalive._ruta_login_humano(s).write_text(json.dumps({
+        "ultimo_login_humano": (ahora - timedelta(days=16.7)).isoformat(),
+        "caida_confirmada": caida,
+    }))
+
+    keepalive.anota_caida(s)
+
+    assert json.loads(keepalive._ruta_login_humano(s).read_text())["caida_confirmada"] == caida
+
+
+def test_un_login_nuevo_borra_la_caida_anotada(tmp_path):
+    s = SimpleNamespace(data_dir=tmp_path)
+    keepalive.marca_login_humano(s)
+    keepalive.anota_caida(s)
+    assert "caida_confirmada" in json.loads(keepalive._ruta_login_humano(s).read_text())
+
+    keepalive.marca_login_humano(s)
+
+    assert "caida_confirmada" not in json.loads(keepalive._ruta_login_humano(s).read_text())
+
+
+def test_keepalive_anota_la_caida_antes_del_login_automatico(tmp_path, monkeypatch):
+    """Con captcha la sesión sigue caída: la fecha de la caída queda anotada
+    para que los ticks de días después no alarguen la vida medida."""
+    _keepalive(monkeypatch, tmp_path, Resultado("captcha", "captcha de DataDome en el login"))
+
+    dato = json.loads(keepalive._ruta_login_humano(SimpleNamespace(data_dir=tmp_path)).read_text())
+    assert dato.get("caida_confirmada")
+
+
 def test_keepalive_con_captcha_avisa_de_caducada_con_la_linea_del_login(tmp_path, monkeypatch):
     vigila, informa, _ = _keepalive(
         monkeypatch, tmp_path, Resultado("captcha", "captcha de DataDome en el login")

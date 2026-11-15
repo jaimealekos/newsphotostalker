@@ -416,7 +416,7 @@ def _exito(settings, edad: float | None) -> None:
     keepalive.marca_login_humano(settings, via="login asistido")
     keepalive.marca_senal(settings, motivo="login asistido")
     alerts.vigila(settings, keepalive.CLAVE_SESION, True, "", "")
-    keepalive.descarta_sospecha(settings, motivo="login asistido")
+    keepalive.olvida_sospecha(settings)
     log.warning("login asistido: sesión de Reuters rehecha")
     alerts.informa(
         settings,

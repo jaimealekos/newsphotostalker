@@ -422,7 +422,8 @@ Puedes apuntarlo a cualquier flujo que reenvíe por email. Avisan tres cosas:
   (el éxito de una búsqueda suelta no rearma el disparador). Se filtra con
   `alerts.agencies`; por defecto, solo Reuters.
 - **«la sesión de Reuters ha caducado»** — hace falta repetir el login manual, y
-  el aviso dice cuántos días aguantó la sesión. No pasa por el filtro
+  el aviso dice cuántos días aguantó la sesión (del login a su primera caída
+  confirmada, aunque siga caída días después). No pasa por el filtro
   `alerts.agencies` a propósito: no cuenta una avería del servicio, sino que
   hace falta una persona. Una sesión muerta del todo puede producir este correo
   Y el de la agencia, cada uno una sola vez. Para no dar falsas alarmas, una

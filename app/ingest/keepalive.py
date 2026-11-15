@@ -185,6 +185,12 @@ def descarta_sospecha(settings, motivo: str) -> None:
             "falsa caída descartada (%s): la sesión seguía viva (vista en %s a las %s)",
             motivo, pendiente.get("url"), pendiente.get("desde"),
         )
+    olvida_sospecha(settings)
+
+
+def olvida_sospecha(settings) -> None:
+    """Borra la sospecha sin llamarla falsa: la caída era real y ya se rehízo la
+    sesión (login automático o asistido)."""
     try:
         _ruta_sospecha(settings).unlink(missing_ok=True)
     except (OSError, AttributeError, TypeError) as exc:  # noqa: BLE001 - la sospecha es un extra
@@ -291,14 +297,34 @@ def marca_login_humano(settings, via: str = "login manual") -> None:
         log.warning("no se pudo anotar el login humano: %s", exc)
 
 
-def dias_desde_login_humano(settings) -> float | None:
-    """Días desde el último login humano, o None si nunca se anotó."""
+def anota_caida(settings) -> None:
+    """Anota la PRIMERA caída confirmada tras el último login; las siguientes no
+    la mueven. Sin ella, una sesión caída días (bloqueo de IP del 01→13-11-2026)
+    «aguantaba» también esos días. ``marca_login_humano`` la borra."""
+    ruta = _ruta_login_humano(settings)
     try:
-        dato = json.loads(_ruta_login_humano(settings).read_text()).get("ultimo_login_humano")
-        if not dato:
+        dato = json.loads(ruta.read_text())
+        if not isinstance(dato, dict) or dato.get("caida_confirmada"):
+            return
+        dato["caida_confirmada"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        ruta.write_text(json.dumps(dato, indent=2))
+    except FileNotFoundError:
+        return  # sin login anotado no hay vida que medir
+    except (OSError, ValueError, AttributeError, TypeError) as exc:  # noqa: BLE001 - la medida es un extra
+        log.warning("no se pudo anotar la caída de la sesión: %s", exc)
+
+
+def dias_desde_login_humano(settings) -> float | None:
+    """Días que vivió la sesión: del último login humano a su primera caída
+    confirmada (o a ahora, si sigue viva). None si nunca se anotó el login."""
+    try:
+        dato = json.loads(_ruta_login_humano(settings).read_text())
+        login = dato.get("ultimo_login_humano")
+        if not login:
             return None
-        delta = datetime.now(timezone.utc) - datetime.fromisoformat(dato)
-        return delta.total_seconds() / 86400
+        caida = dato.get("caida_confirmada")
+        fin = datetime.fromisoformat(caida) if caida else datetime.now(timezone.utc)
+        return (fin - datetime.fromisoformat(login)).total_seconds() / 86400
     except (OSError, ValueError, AttributeError, TypeError):
         return None
 
@@ -508,6 +534,7 @@ def _keepalive_locked(settings, cred) -> None:
 
         # Los días que aguantó la sesión se miden ANTES de intentar el login
         # automático: si sale bien, anota un login nuevo y borraría el dato.
+        anota_caida(settings)
         edad = dias_desde_login_humano(settings)
         duracion = f"La sesión aguantó {edad:.1f} días. " if edad is not None else ""
 
@@ -517,7 +544,7 @@ def _keepalive_locked(settings, cred) -> None:
         if autologin.estado == reuters_autologin.OK:
             marca_senal(settings, motivo="login automático")
             alerts.vigila(settings, CLAVE_SESION, True, "", "")
-            descarta_sospecha(settings, motivo="login automático")
+            olvida_sospecha(settings)
             log.warning("keepalive: sesión de Reuters rehecha sola. %s", duracion)
             alerts.informa(
                 settings,

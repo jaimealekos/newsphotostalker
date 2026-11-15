@@ -82,8 +82,9 @@ Solo en la rama de **caída confirmada** (la que hoy manda el aviso
 «la sesión de Reuters ha caducado»), antes de avisar, y también en el caso «sin
 sitio donde anotar la sospecha» que avisa ya: `r = reuters_autologin.intenta_login(settings, adapter)`.
 - `ok`: `marca_senal(motivo="login automático")`, `alerts.vigila(CLAVE_SESION, True, …)`,
-  `descarta_sospecha(motivo="login automático")`, `log.warning` con los días que
-  aguantó la sesión anterior (calcularlo **antes** de intentar), y aviso informativo
+  `olvida_sospecha` (la caída era real: no se llama «falsa»), `log.warning` con los
+  días que aguantó la sesión anterior (calcularlo **antes** de intentar, tras
+  `anota_caida`: la vida acaba en la primera caída confirmada), y aviso informativo
   `alerts.informa(settings, "[newsphotostalker] sesión de Reuters rehecha sola",
   "La sesión aguantó X días; el login automático la ha rehecho.")`. No se manda el
   aviso de caducada.
