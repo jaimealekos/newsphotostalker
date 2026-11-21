@@ -175,6 +175,11 @@ Botón **+ Nueva búsqueda**. Campos:
 > (p. ej. usa *"Pablo Blázquez Domínguez"*, no *"Pablo Blázquez"*). Los **acentos**
 > sí los resuelve solo (reintenta sin acentos si hace falta).
 
+> **Getty se consulta en `gettyimages.es`**: desde el 30-10-2026 `gettyimages.com`
+> bloquea a la app (403 de Cloudflare). La versión española da los mismos resultados
+> y las mismas fotos. Si un día también se bloquea, las búsquedas de Getty y AFP
+> darán error y la agencia entrará en retroceso.
+
 ## Refresco: automático y manual
 
 El refresco es **global**: todas las búsquedas activas se ejecutan **juntas**. En

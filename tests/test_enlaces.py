@@ -24,7 +24,7 @@ def test_getty_busca_por_autoria_exacta_no_por_texto():
 
 def test_afp_va_por_getty_pero_acotado_a_su_coleccion():
     url = url_del_fotografo("afp", "Pierre Dupont")
-    assert url.startswith("https://www.gettyimages.com/search/2/image?")
+    assert url.startswith("https://www.gettyimages.es/search/2/image?")
     assert "collections=afp" in url
 
 

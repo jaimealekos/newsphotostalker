@@ -7,7 +7,7 @@
 #           primer arranque: copia este fichero, arranca y ejecuta las búsquedas.
 #   live -> usa los adaptadores reales y verificados:
 #             * AP     — API de búsqueda anónima (sin login)
-#             * Getty  — páginas de búsqueda por HTTP (sin login)
+#             * Getty  — páginas de búsqueda por HTTP en gettyimages.es (sin login)
 #             * AFP    — distribuido por Getty (collections=afp)
 #             * Reuters— navegador con sesión iniciada (login humano; ver README)
 mode: mock

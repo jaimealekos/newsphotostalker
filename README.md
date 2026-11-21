@@ -135,7 +135,7 @@ Three of the four need no account at all. Only Reuters does.
 | Agency | Account | How it is fetched | Saved at |
 |---|---|---|---|
 | **AP** | not needed | anonymous search API | 1024 px |
-| **Getty** | not needed | server-rendered search pages | 2048 px |
+| **Getty** | not needed | server-rendered search pages (gettyimages.es; .com blocks the app since 30-10-2026) | 2048 px |
 | **AFP** | not needed | same, through Getty's distribution | 2048 px |
 | **Reuters** | **yours** | logged-in browser | 640 px |
 

@@ -121,7 +121,7 @@ Tres de las cuatro no necesitan cuenta. Solo Reuters.
 | Agencia | Cuenta | Cómo se baja | Se guarda a |
 |---|---|---|---|
 | **AP** | no hace falta | API de búsqueda anónima | 1024 px |
-| **Getty** | no hace falta | páginas de búsqueda | 2048 px |
+| **Getty** | no hace falta | páginas de búsqueda (gettyimages.es; el .com bloquea a la app desde el 30-10-2026) | 2048 px |
 | **AFP** | no hace falta | igual, vía la distribución de Getty | 2048 px |
 | **Reuters** | **la tuya** | navegador con tu sesión | 640 px |
 

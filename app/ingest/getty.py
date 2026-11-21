@@ -23,6 +23,9 @@ this adapter uses plain HTTP — no browser required. The verified contract:
   creditText, contentUrl/thumbnailUrl (JPEG de 612px sin marca de agua en
   media.gettyimages.com) y uploadDate (marca de tiempo ISO completa — es el
   cursor de novedad).
+* Dominio (21-11-2026): desde el 30-10-2026 ``www.gettyimages.com`` va detrás de
+  Cloudflare y responde 403 a la app; ``www.gettyimages.es`` sigue en CloudFront y
+  sirve la misma maqueta, los mismos parámetros y los mismos comps. Se pide ahí.
 * Resolución (verificado 08-2026): el ``contentUrl`` del listado es de 612px y
   su firma ``c=`` va **atada a ese tamaño** — cambiar ``s=`` a mano devuelve
   400. Los comps grandes (1024 y 2048, con marca de agua) van firmados aparte y
@@ -46,8 +49,10 @@ from .._vendor.webstalker import classify, jitter
 from .base import RawAsset
 from .http_base import HttpAdapter, HttpAdapterError
 
-SEARCH_BASE = "https://www.gettyimages.com/search/2/image"
-DETAIL_BASE = "https://www.gettyimages.com/detail"
+# Dominio regional: el .com bloquea a la app desde el 30-10-2026 (ver arriba).
+SITE = "https://www.gettyimages.es"
+SEARCH_BASE = f"{SITE}/search/2/image"
+DETAIL_BASE = f"{SITE}/detail"
 
 # Tamaños de comp que publica la ficha, de mayor a menor preferencia.
 COMP_SIZES = ("2048x2048", "1024x1024")
@@ -214,11 +219,11 @@ class GettyAdapter(HttpAdapter):
             credit=field("credit") or creator,
             captured_at=_parse_date(field("upload_date")),
             keywords=[query],
-            detail_url=detail or f"https://www.gettyimages.com/detail/{asset_id}",
+            detail_url=detail or f"{DETAIL_BASE}/{asset_id}",
             thumbnail_url=field("thumb_url") or content_url,
             preview_url=content_url,
             raw_metadata={
-                "source": "gettyimages.com",
+                "source": SITE.removeprefix("https://www."),
                 "asset_id": asset_id,
                 "distributor": "AFP" if self.agency == "afp" else "Getty",
                 "search_kind": kind,
