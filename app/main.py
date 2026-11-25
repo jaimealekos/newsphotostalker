@@ -65,8 +65,12 @@ async def _to_login(request: Request, exc: NotAuthenticated):
 
 def current_user(request: Request, db: Session) -> User | None:
     token = request.cookies.get(auth.COOKIE_NAME)
-    uid = auth.verify_token(token) if token else None
-    return db.get(User, uid) if uid else None
+    uid = auth.token_user_id(token) if token else None
+    user = db.get(User, uid) if uid else None
+    # La firma va ligada a la contraseña: tras cambiarla, la cookie no vale.
+    if user is None or auth.verify_token(token, user.password_hash) != user.id:
+        return None
+    return user
 
 
 def require_user(request: Request, db: Session = Depends(get_db)) -> User:
@@ -143,10 +147,14 @@ def _ctx(request: Request, **kwargs) -> dict:
 
 # --- login / logout --------------------------------------------------------
 @app.get("/login", response_class=HTMLResponse)
-def login_form(request: Request, db: Session = Depends(get_db), error: int = 0):
+def login_form(
+    request: Request, db: Session = Depends(get_db), error: int = 0, cambiada: int = 0
+):
     if current_user(request, db):
         return RedirectResponse("/", status_code=303)
-    return templates.TemplateResponse("login.html", _ctx(request, error=error))
+    return templates.TemplateResponse(
+        "login.html", _ctx(request, error=error, cambiada=cambiada)
+    )
 
 
 @app.post("/login")
@@ -164,7 +172,7 @@ def login(
 
     remember_me = str(remember).lower() in ("1", "true", "on", "yes")
     seconds = (auth.REMEMBER_DAYS * 86400) if remember_me else (auth.SESSION_HOURS * 3600)
-    token = auth.make_token(user.id, seconds=seconds)
+    token = auth.make_token(user.id, user.password_hash, seconds=seconds)
     response = RedirectResponse("/", status_code=303)
     response.set_cookie(
         auth.COOKIE_NAME,
@@ -512,6 +520,7 @@ def settings_page(
     user: User = Depends(require_user),
     sesion: str = "",
     aviso: str = "",
+    clave: str = "",
 ):
     creds = {}
     for agency in ["ap", "reuters", "getty"]:
@@ -548,6 +557,8 @@ def settings_page(
             sesion_msg=sesion,
             # Motivo por el que se rechazaron los ajustes generales, si los hubo.
             aviso_msg=aviso,
+            # Motivo por el que no se cambió la contraseña, si se intentó.
+            clave_msg=clave,
             data_dir=str(settings.data_dir),
             user=user,
         ),
@@ -679,10 +690,32 @@ def update_account(
     db: Session = Depends(get_db),
     user: User = Depends(require_user),
     username: str = Form(""),
-    password: str = Form(""),
 ):
-    services.update_user(db, user, username, password)
+    services.update_user(db, user, username)
     return RedirectResponse("/settings", status_code=303)
+
+
+@app.post("/account/password")
+def change_password(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+    actual: str = Form(""),
+    nueva: str = Form(""),
+    repetida: str = Form(""),
+):
+    """Cambia la contraseña y cierra TODAS las sesiones del usuario.
+
+    No hace falta recorrer sesiones: la firma de la cookie depende del hash de
+    la contraseña, así que al cambiarlo ninguna cookie anterior vale ya. Esta
+    misma también se borra y se manda a entrar de nuevo con la contraseña nueva.
+    """
+    try:
+        services.change_password(db, user, actual, nueva, repetida)
+    except ValueError as exc:
+        return RedirectResponse(f"/settings?clave={quote(str(exc))}", status_code=303)
+    response = RedirectResponse("/login?cambiada=1", status_code=303)
+    response.delete_cookie(auth.COOKIE_NAME)
+    return response
 
 
 # --- JSON API (con sesión) -------------------------------------------------

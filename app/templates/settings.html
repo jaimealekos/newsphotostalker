@@ -46,11 +46,23 @@
   <h2 class="section-title">Tu cuenta</h2>
   <form method="post" action="/account" class="user-form">
     <input type="text" name="username" value="{{ user.username }}" required autocomplete="username">
-    <input type="password" name="password" placeholder="nueva contraseña (vacío = no cambiar)" autocomplete="new-password">
-    <button class="btn btn-primary">Guardar</button>
+    <button class="btn btn-primary">Guardar nombre</button>
   </form>
   <p class="muted small">newsphotostalker es de un solo usuario: esta es la cuenta con la que entras
   al panel. Si cambias el nombre, entra con el nuevo la próxima vez.</p>
+
+  <h3 class="section-title" id="contrasena">Cambiar la contraseña</h3>
+  {% if clave_msg %}<p class="err-msg">{{ clave_msg }}</p>{% endif %}
+  <form method="post" action="/account/password" class="user-form">
+    {# Campo oculto con el usuario: ayuda a los gestores de contraseñas. #}
+    <input type="text" name="username" value="{{ user.username }}" autocomplete="username" hidden>
+    <input type="password" name="actual" placeholder="contraseña actual" required autocomplete="current-password">
+    <input type="password" name="nueva" placeholder="contraseña nueva" required autocomplete="new-password">
+    <input type="password" name="repetida" placeholder="repite la nueva" required autocomplete="new-password">
+    <button class="btn btn-primary">Cambiar contraseña</button>
+  </form>
+  <p class="muted small">Al cambiarla se cierran <strong>todas</strong> tus sesiones, en este y en
+  cualquier otro navegador, y tendrás que entrar de nuevo con la contraseña nueva.</p>
 </section>
 
 <section class="form-card">

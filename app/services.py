@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import scheduler, storage
-from .auth import hash_password
+from .auth import hash_password, verify_password
 from .models import (
     GRUPO_POR_DEFECTO,
     KIND_PHOTOGRAPHER,
@@ -728,13 +728,32 @@ def recent_runs(session: Session, user_id: int, limit: int = 20) -> list[RunLog]
 
 
 # --- la cuenta (desde la 1.1 hay una sola) ---------------------------------
-def update_user(session: Session, user: User, username: str, password: str) -> User:
-    """Cambia el nombre y/o la contraseña de la única cuenta."""
+def update_user(session: Session, user: User, username: str) -> User:
+    """Cambia el nombre de la única cuenta (la contraseña va aparte:
+    :func:`change_password`)."""
     username = (username or "").strip()
     if username and username != user.username:
         if not session.scalar(select(User).where(User.username == username)):
             user.username = username
-    if password:
-        user.password_hash = hash_password(password)
+    session.commit()
+    return user
+
+
+def change_password(
+    session: Session, user: User, actual: str, nueva: str, repetida: str
+) -> User:
+    """Cambia la contraseña tras comprobar la actual.
+
+    Lanza ``ValueError`` con el motivo, en castellano, si no se puede. Al
+    cambiar el hash, todas las cookies de sesión emitidas antes dejan de valer
+    (ver :mod:`app.auth`).
+    """
+    if not verify_password(actual or "", user.password_hash):
+        raise ValueError("La contraseña actual no es correcta.")
+    if not nueva:
+        raise ValueError("La contraseña nueva no puede estar vacía.")
+    if nueva != repetida:
+        raise ValueError("La contraseña nueva y su repetición no coinciden.")
+    user.password_hash = hash_password(nueva)
     session.commit()
     return user

@@ -12,7 +12,9 @@
 #             * Reuters— navegador con sesión iniciada (login humano; ver README)
 mode: mock
 
-# Dónde se guardan la base de datos SQLite y las fotos descargadas.
+# Dónde se guardan la base de datos SQLite y las fotos descargadas. Tu cuenta del
+# panel (usuario y contraseña) vive en la base, no aquí: se cambia en ajustes →
+# tu cuenta, y cambiar la contraseña cierra todas tus sesiones abiertas.
 data_dir: ./data
 db_url: sqlite:///./data/app.db
 

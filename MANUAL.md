@@ -418,6 +418,16 @@ newsphotostalker es de **un solo usuario**. Desde *ajustes → tu cuenta* cambia
 nombre y la contraseña. Contraseñas con PBKDF2; sesión por cookie firmada (con
 opción «recordar»).
 
+Para **cambiar la contraseña** se pide la actual y la nueva dos veces. Al
+cambiarla, el servidor **cierra todas tus sesiones** —la de este navegador y las
+de cualquier otro, también las de «recordar»— y te lleva a la pantalla de entrada
+para que entres con la nueva. Funciona porque la firma de la cookie incluye el
+hash de la contraseña: con otro hash, ninguna cookie anterior vale. Cambiar solo
+el nombre no cierra nada.
+
+Al actualizar a la versión que trae esto, las sesiones abiertas antes se cierran
+una vez (las cookies viejas no llevan esa firma): basta con volver a entrar.
+
 ## Avisos por webhook
 
 Opcional. Si defines `alerts.webhook_url`, se hace un POST JSON `{subject, message}`

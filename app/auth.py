@@ -5,7 +5,10 @@ ni límites de intentos) y sesión mediante cookie firmada con HMAC.
 
 - Las contraseñas se guardan como PBKDF2-SHA256 (nunca en claro).
 - La cookie lleva ``user_id.expira.firma``; la firma usa un secreto que se
-  autogenera la primera vez en ``data_dir/secret.key``.
+  autogenera la primera vez en ``data_dir/secret.key`` y, además, el hash de
+  la contraseña del usuario. Así, cambiar la contraseña invalida de golpe
+  todas las cookies emitidas antes (todas las sesiones, en cualquier
+  navegador), sin guardar ninguna lista de sesiones en la base.
 - "Recordar sesión": cookie persistente de larga duración. Sin marcar, la
   cookie muere al cerrar el navegador (y el token caduca en horas).
 """
@@ -50,19 +53,38 @@ def _secret() -> bytes:
     return path.read_text().strip().encode()
 
 
-def make_token(user_id: int, *, seconds: int) -> str:
+def _firma(payload: str, password_hash: str) -> str:
+    # El hash de la contraseña entra en la clave: si cambia, ninguna firma
+    # antigua vuelve a cuadrar.
+    clave = _secret() + b"|" + password_hash.encode()
+    return hmac.new(clave, payload.encode(), hashlib.sha256).hexdigest()
+
+
+def make_token(user_id: int, password_hash: str, *, seconds: int) -> str:
     expires = int(time.time()) + seconds
     payload = f"{user_id}.{expires}"
-    sig = hmac.new(_secret(), payload.encode(), hashlib.sha256).hexdigest()
-    return f"{payload}.{sig}"
+    return f"{payload}.{_firma(payload, password_hash)}"
 
 
-def verify_token(token: str) -> int | None:
-    """Devuelve el user_id si el token es válido y no ha caducado."""
+def token_user_id(token: str) -> int | None:
+    """El user_id que DICE llevar el token, sin comprobar nada.
+
+    Solo sirve para saber qué usuario cargar; la validez la decide
+    :func:`verify_token` con el hash de contraseña de ese usuario.
+    """
+    try:
+        uid, _expires, _sig = token.split(".")
+        return int(uid)
+    except Exception:
+        return None
+
+
+def verify_token(token: str, password_hash: str) -> int | None:
+    """Devuelve el user_id si el token es válido, no ha caducado y se emitió
+    con la contraseña actual (``password_hash``)."""
     try:
         uid, expires, sig = token.split(".")
-        payload = f"{uid}.{expires}"
-        good = hmac.new(_secret(), payload.encode(), hashlib.sha256).hexdigest()
+        good = _firma(f"{uid}.{expires}", password_hash)
         if not hmac.compare_digest(sig, good):
             return None
         if int(expires) < time.time():

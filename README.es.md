@@ -77,7 +77,8 @@ curl -fsSL https://raw.githubusercontent.com/jaimealekos/newsphotostalker/main/i
 No se abre ninguna ventana: el programa vive en el **icono junto al reloj** (en
 macOS, en la barra de menús) y el panel se abre en tu navegador; desde el icono
 se reabre el panel y se sale. Entra con **`admin` / `admin`** y cámbialo en
-*ajustes*. Si algo falla, el lanzador **`(consola)`** arranca con ventana y
+*ajustes* (cambiar la contraseña cierra todas las sesiones: vuelves a entrar con
+la nueva). Si algo falla, el lanzador **`(consola)`** arranca con ventana y
 enseña el detalle, y todo queda también en `data/newsphotostalker.log` (también
 con Docker; rota a los 10 MB y guarda 5 ficheros viejos).
 
