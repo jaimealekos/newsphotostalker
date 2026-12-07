@@ -1,6 +1,6 @@
 """Pausa de Reuters cuando DataDome bloquea la IP del servidor.
 
-Visto el 31-10-2026 en ZOETROPE: «El acceso está restringido temporalmente». No
+Visto el 31-10-2026: «El acceso está restringido temporalmente». No
 es un captcha, nadie puede pasarlo y cada visita puede alargarlo. Lo que se
 vigila: la detección (``t=bv`` sí, ``t=fe`` no), la pausa en disco (se abre una
 vez, avisa una vez, caduca sola), y que el keep-alive, las búsquedas y el login

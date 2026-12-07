@@ -1,7 +1,7 @@
 """Pausa de Reuters cuando DataDome bloquea la IP del servidor.
 
 DataDome puede servir la página «El acceso está restringido temporalmente»
-(visto el 31-10-2026 en ZOETROPE). No es un captcha: nadie puede pasarla, ni a
+(visto el 31-10-2026). No es un captcha: nadie puede pasarla, ni a
 mano ni en automático, y cada visita mientras dura puede alargarla. Al verla, la
 app anota una pausa de ``reuters_bloqueo_pausa_horas`` en
 ``data/reuters_bloqueo.json``, avisa una sola vez y no vuelve a tocar Reuters

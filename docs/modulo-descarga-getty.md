@@ -1,11 +1,11 @@
 # Módulo de descarga propio para Getty
 
 Guía para escribir e instalar el módulo que usa newsphotostalker para pedir páginas y
-fotos de Getty. Datos comprobados en ZOETROPE el 02-11-2026.
+fotos de Getty. Datos comprobados el 02-11-2026.
 
 **Qué no cubre:** cómo pasar el reto de Cloudflare ni cómo hacer que las peticiones
 parezcan de un navegador. Esa parte del módulo la decide y la escribe el dueño, y
-Claude no la escribe, no la aconseja y no la prueba contra Getty. Esta guía cubre todo
+Esta guía no la escribe, no la aconseja y no la prueba contra Getty. Esta guía cubre todo
 lo demás.
 
 ## Contexto
@@ -26,9 +26,9 @@ lo demás.
 
 ## Rutas
 
-Todo está en ZOETROPE (`ssh zoe` desde BESTIA), en Docker Compose.
+Todo está en el servidor donde corre la app (`ssh servidor`), en Docker Compose.
 
-| Qué | En ZOETROPE | Dentro del contenedor |
+| Qué | En el servidor | Dentro del contenedor |
 |---|---|---|
 | Carpeta del programa | `~/newsphotostalker` | `/srv/app` |
 | Datos | `~/newsphotostalker/data` | `/srv/app/data` |
@@ -37,8 +37,7 @@ Todo está en ZOETROPE (`ssh zoe` desde BESTIA), en Docker Compose.
 | Estado del retroceso | `~/newsphotostalker/data/agency_backoff.json` | `/srv/app/data/agency_backoff.json` |
 
 - **Servicio de Compose:** `newsphotostalker`. **Python del contenedor:** 3.12.3.
-- **Panel:** <http://<ip-tailnet>:8000> (IP de la tailnet).
-- **Código de desarrollo:** `F:\code\github\newsphotostalker`.
+- **Panel:** <http://servidor.ejemplo:8000>.
 
 `data/` es un volumen: el módulo sobrevive a las reconstrucciones de la imagen y no
 entra en git.
@@ -92,7 +91,7 @@ def fetch(url: str, timeout: int) -> tuple[int, bytes]:
 
 ### 1. Crear el fichero
 
-En `~/newsphotostalker/data/getty_fetch.py`, en ZOETROPE.
+En `~/newsphotostalker/data/getty_fetch.py`, en el servidor.
 
 ### 2. Si importa librerías externas
 
@@ -103,8 +102,8 @@ reconstruye. Lo que instales a mano dentro del contenedor se pierde al reconstru
 cd ~/newsphotostalker && docker compose up -d --build
 ```
 
-Ojo: `requirements.txt` está en git. Sube ese cambio también al repositorio de BESTIA, o
-chocará con el siguiente despliegue (`git push zoe main`).
+Ojo: `requirements.txt` está en git. Sube ese cambio también al repositorio de desarrollo, o
+chocará con el siguiente despliegue (`git push servidor main`).
 
 ### 3. Comprobar que carga
 
@@ -185,6 +184,6 @@ Sin ese ajuste, Getty vuelve a curl de serie.
 
 - Los términos de uso de Getty y lo que pueda hacer con la IP o con una cuenta quedan bajo
   tu responsabilidad.
-- Esa IP (79.117.21.51) la comparte toda la casa y Reuters la bloqueó el 31-10. Si Getty
+- Esa IP la comparte toda la red de la casa y Reuters la bloqueó una vez. Si Getty
   o Cloudflare toman represalias, pueden afectar al resto de lo que sale por ella.
 - Cuanto menos pidas, mejor: empieza por una búsqueda y mantén el lote cada 24 horas.

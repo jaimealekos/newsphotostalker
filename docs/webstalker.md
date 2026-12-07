@@ -101,9 +101,7 @@ Hoy el trigger `interval` dispara siempre en la rejilla exacta ancla + n·interv
 - `MANUAL.md`, `README.md`, `README.es.md`: refresco con adelanto aleatorio de hasta
   `refresh_jitter_minutes`; retroceso por agencia ante 429/403; User-Agent automático.
 - `config.example.yaml`: `refresh_jitter_minutes`.
-- `CLAUDE.md`: la línea de la librería pasa de «adopción pendiente» a «adoptada (0.2.0)».
-- `TODO.md`: se quita la entrada 1 (adopción).
 
 ## Comandos
-- Pruebas: `C:/jaime/build/newsphotostalker/venv/Scripts/python.exe -m pytest -q -p no:cacheprovider`
+- Pruebas: `python -m pytest -q -p no:cacheprovider`
   (hoy 246 en verde).

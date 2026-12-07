@@ -160,7 +160,7 @@ class Settings:
     # URL base pública del noVNC tal como la abre el navegador del humano. Sin
     # ella se deduce de la petición: http://<host del panel>:6080/vnc.html.
     novnc_url: str | None = None
-    # URL base del panel para los enlaces de los avisos (http://zoetrope:8000).
+    # URL base del panel para los enlaces de los avisos (http://servidor.ejemplo:8000).
     # Sin ella, el aviso da solo la ruta /reuters/asistido.
     panel_url: str | None = None
     agencies: dict[str, AgencyCredentials] = field(default_factory=dict)

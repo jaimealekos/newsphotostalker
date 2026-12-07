@@ -82,7 +82,7 @@ PASO_ESPERA_REDIRECCION_MS = 250
 #: Marcador del CAPTCHA de DataDome: el iframe que una página normal no incrusta.
 MARCADOR_CAPTCHA = "geo.captcha-delivery.com"
 
-# Bloqueo de IP de DataDome (visto el 31-10-2026 en ZOETROPE). A diferencia del
+# Bloqueo de IP de DataDome (visto el 31-10-2026). A diferencia del
 # captcha, nadie puede pasarlo. Dos huellas, cualquiera basta: el iframe de
 # captcha-delivery.com con ``t=bv`` en la query (``t=fe`` es el captcha
 # resoluble y NO cuenta), y el texto de la página, que sale en español o inglés

@@ -80,11 +80,11 @@ def test_la_postdata_viaja_al_final_de_todo_aviso(monkeypatch):
     cfg = AlertsConfig(
         enabled=True,
         webhook_url="http://alerts.test/hook",
-        postdata="→ Abre Claude Code y avísale.",
+        postdata="→ Revisa el panel.",
     )
     assert alerts._post(cfg, "asunto x", "cuerpo y") is True
     assert salidas[0]["subject"] == "asunto x"
-    assert salidas[0]["message"] == "cuerpo y\n\n→ Abre Claude Code y avísale."
+    assert salidas[0]["message"] == "cuerpo y\n\n→ Revisa el panel."
 
 
 def test_sin_postdata_el_aviso_va_tal_cual(monkeypatch):

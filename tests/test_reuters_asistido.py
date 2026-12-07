@@ -421,7 +421,7 @@ def test_el_estado_de_vnc_se_apaga_al_acabar(tmp_path, entorno):
     asistido._flujo(_settings(tmp_path))
 
     assert asistido.estado()["vnc_listo"] is False
-    assert asistido.enlace_novnc(_settings(tmp_path), "zoetrope") is None
+    assert asistido.enlace_novnc(_settings(tmp_path), "servidor.ejemplo") is None
 
 
 # --- 5. secretos --------------------------------------------------------------------
@@ -446,16 +446,16 @@ def test_el_enlace_de_novnc_lleva_la_clave_solo_mientras_hay_vnc(tmp_path, monke
     monkeypatch.setattr(asistido, "_CLAVE_VNC", "AbCd2345")
     settings = _settings(tmp_path)
 
-    enlace = asistido.enlace_novnc(settings, "zoetrope")
+    enlace = asistido.enlace_novnc(settings, "servidor.ejemplo")
 
-    assert enlace == "http://zoetrope:6080/vnc.html?autoconnect=1&password=AbCd2345"
+    assert enlace == "http://servidor.ejemplo:6080/vnc.html?autoconnect=1&password=AbCd2345"
     assert "AbCd2345" not in json.dumps(asistido.estado())
     settings.novnc_url = "https://nas.ejemplo.org/novnc/vnc.html"
-    assert asistido.enlace_novnc(settings, "zoetrope").startswith(
+    assert asistido.enlace_novnc(settings, "servidor.ejemplo").startswith(
         "https://nas.ejemplo.org/novnc/vnc.html?autoconnect=1"
     )
     asistido._ESTADO.fase = "ok"
-    assert asistido.enlace_novnc(settings, "zoetrope") is None
+    assert asistido.enlace_novnc(settings, "servidor.ejemplo") is None
 
 
 def test_la_clave_de_vnc_es_distinta_cada_vez_y_de_8_caracteres():
@@ -534,8 +534,8 @@ def test_instrucciones_login_en_docker_da_el_enlace_del_panel(monkeypatch):
     from app.ingest import reuters_login as rl
 
     monkeypatch.setenv("NEWSPHOTOSTALKER_DOCKER", "1")
-    monkeypatch.setattr(rl, "get_settings", lambda: SimpleNamespace(panel_url="http://zoetrope:8000/"))
-    assert "http://zoetrope:8000/reuters/asistido" in rl.instrucciones_login()
+    monkeypatch.setattr(rl, "get_settings", lambda: SimpleNamespace(panel_url="http://servidor.ejemplo:8000/"))
+    assert "http://servidor.ejemplo:8000/reuters/asistido" in rl.instrucciones_login()
 
     monkeypatch.setattr(rl, "get_settings", lambda: SimpleNamespace(panel_url=None))
     texto = rl.instrucciones_login()
@@ -561,9 +561,9 @@ def test_config_urls_opcionales():
     from app.config import _url_opcional
 
     assert _url_opcional("panel_url", None) is None
-    assert _url_opcional("panel_url", "http://zoetrope:8000") == "http://zoetrope:8000"
+    assert _url_opcional("panel_url", "http://servidor.ejemplo:8000") == "http://servidor.ejemplo:8000"
     with pytest.raises(ValueError, match="novnc_url"):
-        _url_opcional("novnc_url", "zoetrope:6080")
+        _url_opcional("novnc_url", "servidor.ejemplo:6080")
 
 
 def _ruta(main, path, metodo):
@@ -573,7 +573,7 @@ def _ruta(main, path, metodo):
     raise AssertionError(f"no existe {metodo} {path}")
 
 
-def _peticion(host="zoetrope"):
+def _peticion(host="servidor.ejemplo"):
     return SimpleNamespace(url=SimpleNamespace(path="/reuters/asistido", hostname=host))
 
 

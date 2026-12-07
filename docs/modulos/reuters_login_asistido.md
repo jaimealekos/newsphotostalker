@@ -57,7 +57,7 @@ teclea nada mientras está a la vista.
   del humano, por defecto `http://<host del panel>:6080/vnc.html` deducido de la
   petición. Opcional.
 - `panel_url`: URL base del panel para los enlaces de los avisos, por ejemplo
-  `http://zoetrope:8000`. Sin él, el aviso dice la ruta `/reuters/asistido` sin
+  `http://servidor.ejemplo:8000`. Sin él, el aviso dice la ruta `/reuters/asistido` sin
   host.
 
 ## Imagen y despliegue

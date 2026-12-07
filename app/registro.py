@@ -15,7 +15,7 @@ from pathlib import Path
 
 NOMBRE = "newsphotostalker.log"
 # Tamaño de cada fichero antes de rotar y ficheros viejos que se guardan: unos
-# 60 MB en total, semanas de historia al ritmo de ZOETROPE (keep-alive horario
+# 60 MB en total, semanas de historia al ritmo habitual (keep-alive horario
 # y un lote al día).
 MAX_BYTES = 10 * 1024 * 1024
 COPIAS = 5

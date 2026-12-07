@@ -2,7 +2,7 @@
 
 ## Para qué
 DataDome puede bloquear la IP del servidor con la página «El acceso está
-restringido temporalmente» (visto el 31-10-2026 en ZOETROPE, IP 79.117.21.51).
+restringido temporalmente» (visto el 31-10-2026).
 No es un captcha: nadie puede pasarlo, ni a mano ni en automático, y cada visita
 mientras dura puede alargarlo. Cuando se ve, la app deja de tocar Reuters
 durante `reuters_bloqueo_pausa_horas` (por defecto 24) y avisa una sola vez.
