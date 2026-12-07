@@ -291,11 +291,12 @@ def test_excepcion_tras_la_clave_es_fallo_y_no_se_propaga(tmp_path):
 
 
 def test_si_no_se_puede_anotar_el_intento_no_se_intenta(tmp_path):
-    fichero = tmp_path / "no_es_directorio"
-    fichero.write_text("x")
+    # El temporal de escritura es un directorio: el estado no existe (se puede
+    # intentar) pero no se puede anotar. Igual en Windows, Linux y macOS.
+    (tmp_path / "reuters_autologin.json.tmp").mkdir()
     pagina = _Pagina()
 
-    r = reuters_autologin.intenta_login(_settings(fichero), _Adaptador(pagina))
+    r = reuters_autologin.intenta_login(_settings(tmp_path), _Adaptador(pagina))
 
     assert r.estado == "error"
     assert not pagina.tocada
