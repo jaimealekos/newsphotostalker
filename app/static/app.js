@@ -3,6 +3,10 @@
   var onDashboard = window.location.pathname === "/";
   var ordering = onDashboard && /[?&]order=1(&|$)/.test(window.location.search);
 
+  // El calendario de resultados se mira con calma: si el autorrefresco recarga
+  // el panel mientras está abierto, se cierra en la cara. Mientras dure, espera.
+  var calendarOpen = false;
+
   // Auto-refresh the dashboard so run status/counters update without a manual
   // reload. En modo edición NO: recargar en mitad de un arrastre perdería el
   // orden a medio colocar.
@@ -10,7 +14,7 @@
     var hidden = false;
     document.addEventListener("visibilitychange", function () { hidden = document.hidden; });
     setInterval(function () {
-      if (!hidden) window.location.reload();
+      if (!hidden && !calendarOpen) window.location.reload();
     }, 20000);
   }
 
@@ -40,6 +44,214 @@
     });
     if (photo.complete) describe();
     photo.addEventListener("load", describe);
+  }
+
+  // --- Calendario de resultados --------------------------------------------
+  // Un único popover para todo el panel. Va colgado de body y no de la fila
+  // porque el panel vive dentro de .table-wrap, que recorta lo que se sale de
+  // su scroll horizontal.
+  if (onDashboard && !ordering) {
+    var MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    var DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+    var pop = null;
+    var popButton = null;
+    var popSearchId = null;
+    var popYear = 0;
+    var popMonth = 0;
+
+    function ensurePopover() {
+      if (pop) return pop;
+      pop = document.createElement("div");
+      pop.className = "cal-pop";
+      pop.hidden = true;
+      pop.setAttribute("role", "dialog");
+      pop.setAttribute("aria-label", "Calendario de resultados");
+      document.body.appendChild(pop);
+      return pop;
+    }
+
+    function showError() {
+      // Se conserva la cabecera del mes y sus flechas: el aviso va en el pie y
+      // así se puede reintentar sin cerrar y volver a abrir el calendario.
+      renderCalendar(popYear, popMonth, {});
+      pop.querySelector(".cal-foot").textContent = "No se pudo cargar el calendario.";
+    }
+
+    function renderCalendar(year, month, days) {
+      popYear = year;
+      popMonth = month;
+      pop.textContent = "";
+
+      var head = document.createElement("div");
+      head.className = "cal-head";
+      var prev = document.createElement("button");
+      prev.type = "button";
+      prev.className = "cal-nav";
+      prev.textContent = "‹";
+      prev.setAttribute("aria-label", "Mes anterior");
+      // Sin cortar la propagación, el clic llega a document cuando el botón ya
+      // se ha sustituido al repintar, y el listener lo toma por un clic fuera.
+      prev.addEventListener("click", function (e) {
+        e.stopPropagation();
+        stepMonth(-1);
+      });
+      var title = document.createElement("span");
+      title.className = "cal-title";
+      title.textContent = MESES[month - 1] + " " + year;
+      var next = document.createElement("button");
+      next.type = "button";
+      next.className = "cal-nav";
+      next.textContent = "›";
+      next.setAttribute("aria-label", "Mes siguiente");
+      next.addEventListener("click", function (e) {
+        e.stopPropagation();
+        stepMonth(1);
+      });
+      head.appendChild(prev);
+      head.appendChild(title);
+      head.appendChild(next);
+      pop.appendChild(head);
+
+      var grid = document.createElement("div");
+      grid.className = "cal-grid";
+      DIAS.forEach(function (nombre) {
+        var dow = document.createElement("div");
+        dow.className = "cal-dow";
+        dow.textContent = nombre;
+        grid.appendChild(dow);
+      });
+
+      // Semana de lunes a domingo: getUTCDay() devuelve 0 para domingo.
+      var offset = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+      for (var hueco = 0; hueco < offset; hueco += 1) {
+        grid.appendChild(document.createElement("div"));
+      }
+
+      var total = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      var hoy = new Date();
+      for (var dia = 1; dia <= total; dia += 1) {
+        var celda = document.createElement("div");
+        celda.className = "cal-day";
+        celda.textContent = String(dia);
+        if (days[dia]) {
+          celda.classList.add("has");
+          celda.title = days[dia] === 1 ? "1 foto" : days[dia] + " fotos";
+        }
+        if (
+          year === hoy.getUTCFullYear() &&
+          month === hoy.getUTCMonth() + 1 &&
+          dia === hoy.getUTCDate()
+        ) {
+          celda.classList.add("today");
+        }
+        grid.appendChild(celda);
+      }
+      pop.appendChild(grid);
+
+      var foot = document.createElement("div");
+      foot.className = "cal-foot";
+      var conResultados = Object.keys(days).length;
+      foot.textContent = conResultados
+        ? conResultados + " días con resultados"
+        : "sin resultados este mes";
+      pop.appendChild(foot);
+    }
+
+    function loadMonth(year, month) {
+      var searchId = popSearchId;
+      renderCalendar(year, month, {});
+      fetch("/searches/" + searchId + "/calendar?year=" + year + "&month=" + month)
+        .then(function (res) {
+          if (!res.ok) throw new Error(res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          // Si mientras llegaba se cambió de mes o de búsqueda, ya no pinta nada.
+          if (popSearchId !== searchId || data.year !== popYear || data.month !== popMonth) return;
+          var days = {};
+          data.days.forEach(function (d) { days[d.day] = d.count; });
+          renderCalendar(data.year, data.month, days);
+        })
+        .catch(function () {
+          if (popSearchId !== searchId || popYear !== year || popMonth !== month) return;
+          showError();
+        });
+    }
+
+    function stepMonth(delta) {
+      var month = popMonth + delta;
+      var year = popYear;
+      if (month < 1) { month = 12; year -= 1; }
+      if (month > 12) { month = 1; year += 1; }
+      loadMonth(year, month);
+    }
+
+    function placePopover(button) {
+      var box = button.getBoundingClientRect();
+      var width = pop.offsetWidth;
+      var height = pop.offsetHeight;
+      var margin = 8;
+      var left = box.left;
+      if (left + width > window.innerWidth - margin) {
+        left = window.innerWidth - width - margin;
+      }
+      if (left < margin) left = margin;
+      var top = box.bottom + 4;
+      if (top + height > window.innerHeight - margin) {
+        top = box.top - height - 4;
+        if (top < margin) top = margin;
+      }
+      pop.style.left = left + "px";
+      pop.style.top = top + "px";
+    }
+
+    function showPopover(button) {
+      ensurePopover();
+      if (popButton && popButton !== button) {
+        popButton.setAttribute("aria-expanded", "false");
+      }
+      popButton = button;
+      popSearchId = parseInt(button.dataset.searchId, 10);
+      button.setAttribute("aria-expanded", "true");
+      calendarOpen = true;
+      var ahora = new Date();
+      var year = ahora.getUTCFullYear();
+      var month = ahora.getUTCMonth() + 1;
+      pop.hidden = false;
+      loadMonth(year, month);
+      placePopover(button);
+    }
+
+    function closePopover(returnFocus) {
+      if (!pop || pop.hidden) return;
+      pop.hidden = true;
+      calendarOpen = false;
+      popSearchId = null;
+      if (popButton) popButton.setAttribute("aria-expanded", "false");
+      var button = popButton;
+      popButton = null;
+      if (returnFocus && button) button.focus();
+    }
+
+    document.addEventListener("click", function (e) {
+      var button = e.target.closest ? e.target.closest(".cal-btn") : null;
+      if (button) {
+        if (pop && popButton === button && !pop.hidden) closePopover(false);
+        else showPopover(button);
+        return;
+      }
+      if (pop && !pop.hidden && !pop.contains(e.target)) closePopover(false);
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") closePopover(true);
+    });
+
+    // El popover es fijo: en cuanto el icono se mueve con un scroll (también
+    // el del propio .table-wrap) o cambia la ventana, se quedaría colgado
+    // señalando al aire. Se cierra.
+    window.addEventListener("scroll", function () { closePopover(false); }, true);
+    window.addEventListener("resize", function () { closePopover(false); });
   }
 
   if (!ordering) return;

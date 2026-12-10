@@ -24,6 +24,7 @@ machine.
 - Global refresh on a schedule (minimum interval: 24 h) or on demand.
   Random advance of up to `refresh_jitter_minutes` (default 20).
 - New-image flag per search. Cleared on opening that search only.
+- Per-search results calendar: days of the month with photos, and how many.
 - Groups. Drag-and-drop ordering. Group feed: all images of the group's
   searches, newest first.
 - Backfill: retrieval of older images up to the retention limit.

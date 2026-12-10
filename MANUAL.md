@@ -82,6 +82,9 @@ Usuario inicial: `admin` / `admin`. Cambio en `ajustes → tu cuenta`.
 - Portada: lista de búsquedas. Por fila: luz de novedades (verde: fotos nuevas
   desde la última apertura de esa búsqueda; gris: ninguna; ⏸: pausada), fecha
   de la última novedad, agencia, acciones (↻ ejecutar, ✎ editar).
+- Calendario de resultados: icono junto a la luz de cada búsqueda. Abre el mes
+  actual; los días con fotos llevan una barra roja bajo el número y, al pasar
+  el ratón, cuántas son. Las flechas `‹`/`›` cambian de mes.
 - Vista de búsqueda: galería paginada con pie, autor, crédito y fecha. Al pie
   de la última página: ⤓ Rellenar histórico.
 - `ajustes`: refresco global, fotos por página, cuenta, sesión de Reuters.

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -399,6 +399,41 @@ def backfill_search_now(
     if _own_search(db, search_id, user):
         scheduler.backfill_now(search_id)
     return RedirectResponse(f"/searches/{search_id}", status_code=303)
+
+
+# El panel enseña en un calendario los días con fotos de cada búsqueda. Es de
+# solo lectura: abrirlo no apaga la luz de novedades.
+@app.get("/searches/{search_id}/calendar")
+def search_calendar(
+    search_id: int,
+    year: str | None = None,
+    month: str | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    search = _own_search(db, search_id, user)
+    if not search:
+        return JSONResponse({"error": "no existe"}, status_code=404)
+
+    ahora = datetime.now(timezone.utc)
+    # Se validan como texto para devolver 400 y no el 422 de FastAPI; el año
+    # llega a 9999 porque las fechas se comparan como texto ISO de cuatro cifras.
+    try:
+        year = ahora.year if year in (None, "") else int(year)
+        month = ahora.month if month in (None, "") else int(month)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "mes o año inválido") from None
+    if not (1 <= month <= 12) or not (1 <= year <= 9999):
+        raise HTTPException(400, "mes o año inválido")
+
+    dias = services.calendar_days(db, search, year, month)
+    return JSONResponse(
+        {
+            "year": year,
+            "month": month,
+            "days": [{"day": dia, "count": dias[dia]} for dia in sorted(dias)],
+        }
+    )
 
 
 # --- grupos y orden del panel ----------------------------------------------

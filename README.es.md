@@ -24,6 +24,7 @@ máquina local.
 - Refresco global programado (intervalo mínimo: 24 h) o a petición. Adelanto
   aleatorio de hasta `refresh_jitter_minutes` (20 por defecto).
 - Marca de novedades por búsqueda. Se apaga solo al abrir esa búsqueda.
+- Calendario de resultados por búsqueda: días del mes con fotos y su recuento.
 - Grupos. Orden por arrastre. Feed de grupo: todas las imágenes de sus
   búsquedas, de la más nueva a la más antigua.
 - Relleno de histórico hasta el límite de retención.

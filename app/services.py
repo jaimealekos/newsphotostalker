@@ -517,6 +517,34 @@ def all_search_stats(session: Session, user_id: int) -> list[SearchStats]:
     return resultado
 
 
+def calendar_days(session: Session, search: Search, year: int, month: int) -> dict[int, int]:
+    """Fotos de la búsqueda por día del mes, contadas en UTC.
+
+    La fecha de una foto es ``captured_at`` y, si falta, ``downloaded_at``: la
+    misma regla que el orden cronológico y la retención. El día se toma tal cual
+    está en la base (UTC), sin pasarlo a hora local.
+    """
+    fecha = func.date(func.coalesce(Asset.captured_at, Asset.downloaded_at))
+    primero = f"{year:04d}-{month:02d}-01"
+    if month < 12:
+        siguiente = f"{year:04d}-{month + 1:02d}-01"
+        condiciones = (fecha >= primero, fecha < siguiente)
+    elif year < 9999:
+        siguiente = f"{year + 1:04d}-01-01"
+        condiciones = (fecha >= primero, fecha < siguiente)
+    else:
+        # Diciembre de 9999: no hay «primer día siguiente» en ISO de cuatro
+        # cifras, y comparar «10000-01-01» como texto rompería el rango.
+        condiciones = (fecha >= primero,)
+
+    filas = session.execute(
+        select(fecha, func.count(Asset.id))
+        .where(Asset.search_id == search.id, *condiciones)
+        .group_by(fecha)
+    ).all()
+    return {int(dia.rsplit("-", 1)[1]): total for dia, total in filas}
+
+
 @dataclass
 class PanelBlock:
     """Un grupo del panel con las búsquedas que contiene, ya en su orden."""

@@ -143,8 +143,17 @@
         {% else %}
         <span class="dot {{ 'dot-new' if st.has_new else 'dot-idle' }}"
               title="{{ 'novedades desde tu última visita' if st.has_new else 'sin novedades' }}"></span>
-        {% endif %}
+        {%- endif %}
         {%- if not s.enabled %}<span class="paused" title="búsqueda pausada">&#9208;&#65038;</span>{% endif %}
+        {%- if not order_mode %}<button type="button" class="cal-btn" data-search-id="{{ s.id }}"
+                title="Días con resultados" aria-label="Calendario de resultados"
+                aria-expanded="false">
+          <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+            <rect x="1.5" y="2.5" width="9" height="8" fill="none" stroke="currentColor"/>
+            <path d="M1.5 5.5h9M4 1v3M8 1v3" fill="none" stroke="currentColor"/>
+          </svg>
+        </button>
+        {%- endif %}
       </td>
       <td class="col-search">
         <a class="search-name" href="/searches/{{ s.id }}">{{ s.name }}</a>
