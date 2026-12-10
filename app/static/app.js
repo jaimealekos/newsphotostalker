@@ -152,7 +152,7 @@
       foot.className = "cal-foot";
       var conResultados = Object.keys(days).length;
       foot.textContent = conResultados
-        ? conResultados + " días con resultados"
+        ? conResultados + (conResultados === 1 ? " día con resultados" : " días con resultados")
         : "sin resultados este mes";
       pop.appendChild(foot);
     }

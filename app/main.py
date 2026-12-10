@@ -38,6 +38,40 @@ templates = Jinja2Templates(directory=str(BUNDLE_DIR / "app" / "templates"))
 templates.env.globals["url_del_fotografo"] = enlaces.url_del_fotografo
 
 
+def _static_version(name: str) -> str:
+    """Sello de versión de un estático: su fecha de modificación.
+
+    Va en la URL (`?v=`), que es lo único que obliga a un navegador que ya tiene
+    el CSS o el JS viejos en caché a pedir los nuevos: la página se pide siempre
+    al servidor, pero un `/static/app.js` sin sello lo puede servir de su caché
+    sin preguntar. Con un despliegue, cambia el sello y cambia la URL.
+    """
+    try:
+        return str(int((BUNDLE_DIR / "app" / "static" / name).stat().st_mtime))
+    except OSError:
+        return "0"
+
+
+templates.env.globals["static_version"] = _static_version
+
+
+class _EstaticosSinCache(StaticFiles):
+    """Estáticos que el navegador no puede dar por buenos a su gusto.
+
+    Sin `Cache-Control`, los navegadores se inventan una caducidad (un 10 % de
+    la antigüedad del fichero) y tras un despliegue siguen enseñando el panel
+    con el CSS y el JS de ayer: el botón nuevo sale sin estilo y sin su
+    comportamiento. Se obliga a revalidar; el ETag hace que lo normal sea un
+    304 barato.
+    """
+
+    async def get_response(self, path, scope):
+        respuesta = await super().get_response(path, scope)
+        if respuesta.status_code == 200:
+            respuesta.headers["cache-control"] = "no-cache"
+        return respuesta
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -49,7 +83,11 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="newsphotostalker", lifespan=lifespan)
 
 settings = get_settings()
-app.mount("/static", StaticFiles(directory=str(BUNDLE_DIR / "app" / "static")), name="static")
+app.mount(
+    "/static",
+    _EstaticosSinCache(directory=str(BUNDLE_DIR / "app" / "static")),
+    name="static",
+)
 app.mount("/media", StaticFiles(directory=str(settings.media_dir)), name="media")
 
 
