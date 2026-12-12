@@ -83,6 +83,14 @@ class GettyAdapter(HttpAdapter):
     DETAIL_DELAY = 0.5
     #: extra aleatorio sobre ``DETAIL_DELAY``, para no ir con metrónomo
     DETAIL_SPREAD = 0.5
+    #: Getty limita la ráfaga: el 12-12-2026 respondió 429 tras 18 s de
+    #: descargas seguidas (9 fotos nuevas) y perdió el resto del lote. Todas sus
+    #: peticiones —búsqueda, ficha y foto— comparten este hueco, que da unas 20
+    #: por minuto frente a las ~90 de aquella ráfaga.
+    REQUEST_GAP = 2.5
+    REQUEST_SPREAD = 0.8
+    #: Getty y AFP comparten web, IP y muro: un solo contador para las dos.
+    PACE_KEY = "getty"
 
     def __init__(self, settings, credentials, agency: str = "getty"):
         super().__init__(settings, credentials)

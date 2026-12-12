@@ -174,6 +174,11 @@ retroceso, el lote la salta sin tocar la red. Bloqueo a mitad de descarga: se
 cortan las descargas restantes del lote. Pausas entre páginas y fichas con
 componente aleatorio.
 
+Además, todas las peticiones de una misma agencia guardan un hueco mínimo:
+Getty y AFP, 2,5 s (unas 20 por minuto). Es lo que evita la ráfaga de fichas y
+fotos que se lleva un 429 (Getty, 12-12-2026: 9 fotos en 18 s). El registro del
+servicio anota código y URL de cada petición bloqueada.
+
 User-Agent de Chrome: versión tomada de la API de Google, caché semanal. Sin
 red: estimación por calendario, por detrás de la real; reintento como mucho
 cada hora.
