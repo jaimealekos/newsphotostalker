@@ -111,7 +111,9 @@ class AlertsConfig:
 
     El aviso se envía en el PRIMER run fallido tras uno bueno (o tras el
     arranque) y no se repite mientras siga fallando; al volver a funcionar el
-    disparador se rearma. La entrega es un POST JSON ``{subject, message}`` a
+    disparador se rearma. Un fallo leve (solo un 429, la agencia pidiendo
+    ritmo) espera a repetirse en el lote siguiente: se cura solo y no hay nada
+    que hacer con él. La entrega es un POST JSON ``{subject, message}`` a
     ``webhook_url`` (apúntalo a cualquier flujo que reenvíe por email).
     """
 

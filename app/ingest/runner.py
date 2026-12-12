@@ -98,6 +98,10 @@ class RunResult:
     #: El fallo fue un ``BloqueoIpError``: la IP está bloqueada y la pausa ya
     #: avisó al abrirse. No cuenta ni como fallo ni como éxito de la agencia.
     bloqueo_ip: bool = False
+    #: Código del bloqueo que afectó al run (429 o 403); ``None`` si el fallo no
+    #: fue un bloqueo de la agencia. Distingue el 429 —la agencia pide ritmo y
+    #: se reintenta sola— del 403, que es un muro de verdad.
+    bloqueo_status: int | None = None
 
 
 def run_search(
@@ -219,7 +223,10 @@ def _registra_si_bloqueo(agency: str, exc: Exception) -> datetime | None:
     if not _es_bloqueo(exc):
         return None
     estado = agency_backoff.register_block(
-        agency, _ahora_utc(), getattr(exc, "retry_after", None)
+        agency,
+        _ahora_utc(),
+        getattr(exc, "retry_after", None),
+        getattr(exc, "status", None),
     )
     return estado.blocked_until
 
@@ -296,6 +303,9 @@ def _run_search_locked(search_id: int, limit: int, since, page_cap, avisa: bool 
         # adaptador. Es lo que evita seguir golpeando un 429 en cada búsqueda.
         result.status = "error"
         result.message = _mensaje_retroceso(agency, bloqueada_hasta)
+        # El código del bloqueo lo guardó quien lo anotó: así las búsquedas
+        # saltadas cuentan como lo que son (un 429 de ritmo, no un muro).
+        result.bloqueo_status = agency_backoff.ultimo_status(agency)
     else:
         try:
             con_reintento(_una_pasada, f"{agency}/{query}")
@@ -310,6 +320,7 @@ def _run_search_locked(search_id: int, limit: int, since, page_cap, avisa: bool 
             if es_http:
                 bloqueada_hasta = _registra_si_bloqueo(agency, exc)
                 if bloqueada_hasta is not None:
+                    result.bloqueo_status = getattr(exc, "status", None)
                     result.message = _mensaje_retroceso(
                         agency, bloqueada_hasta, getattr(exc, "status", None)
                     )
@@ -450,6 +461,16 @@ def run_all_enabled(limit: int = 100) -> list[RunResult]:
     return [resultado for _, resultado in resultados]
 
 
+def _solo_ritmo(result: RunResult) -> bool:
+    """¿El fallo fue solo un 429, es decir, la agencia pidiendo ritmo?
+
+    Un 429 se cura solo: el retroceso espera y el lote siguiente lo reintenta,
+    así que un tropiezo aislado no justifica un correo. Un 403 o cualquier otro
+    error sí: de esos no se sale esperando.
+    """
+    return result.bloqueo_status == 429
+
+
 def _avisa_del_lote(resultados: list[tuple[str, RunResult]]) -> None:
     """Manda a ``alerts`` un veredicto por agencia con lo que dio el lote entero.
 
@@ -491,6 +512,7 @@ def _avisa_del_lote(resultados: list[tuple[str, RunResult]]) -> None:
             alerts.record_run(
                 settings, agency, not fallidas,
                 fallidas[0].message if fallidas else None,
+                leve=bool(fallidas) and all(_solo_ritmo(r) for r in fallidas),
             )
         except Exception:  # noqa: BLE001 - el aviso es un extra; el lote ya corrió
             pass
@@ -510,6 +532,9 @@ def _avisa_de_un_run(settings, agency: str, result: RunResult) -> None:
     if result.status != "error" or result.bloqueo_ip:  # el bloqueo ya avisó solo
         return
     try:
-        alerts.record_run(settings, agency, False, result.message or None)
+        alerts.record_run(
+            settings, agency, False, result.message or None,
+            leve=_solo_ritmo(result),
+        )
     except Exception:  # noqa: BLE001 - el aviso es un extra; el run ya está registrado
         pass

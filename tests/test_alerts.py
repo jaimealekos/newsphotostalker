@@ -11,7 +11,9 @@ from app.config import AlertsConfig, Settings
 @pytest.fixture()
 def settings(tmp_path):
     s = Settings(data_dir=tmp_path)
-    s.alerts = AlertsConfig(enabled=True, webhook_url="http://alerts.test/hook")
+    s.alerts = AlertsConfig(
+        enabled=True, webhook_url="http://alerts.test/hook", agencies=["reuters", "getty"]
+    )
     return s
 
 
@@ -151,3 +153,37 @@ def test_status_refleja_el_estado(settings, sent):
     assert alerts.status(settings, "reuters") == "ok"
     alerts.record_run(settings, "reuters", ok=False, error="x")
     assert alerts.status(settings, "reuters") == "failing"
+
+
+def test_un_429_aislado_no_avisa(settings, sent):
+    """El 429 se cura solo: no hay nada que hacer con un correo cada semana."""
+    alerts.record_run(settings, "getty", ok=False, error="429", leve=True)
+
+    assert sent == []
+    assert alerts.status(settings, "getty") == "sospecha"
+
+
+def test_dos_429_seguidos_si_avisan(settings, sent):
+    alerts.record_run(settings, "getty", ok=False, error="429", leve=True)
+    alerts.record_run(settings, "getty", ok=False, error="429 otra vez", leve=True)
+    alerts.record_run(settings, "getty", ok=False, error="429 tercero", leve=True)
+
+    assert sent == [("getty", "429 otra vez")]
+    assert alerts.status(settings, "getty") == "failing"
+
+
+def test_un_403_avisa_aunque_hubiera_sospecha(settings, sent):
+    """Un muro de verdad no espera al segundo lote."""
+    alerts.record_run(settings, "getty", ok=False, error="429", leve=True)
+    alerts.record_run(settings, "getty", ok=False, error="403")
+
+    assert sent == [("getty", "403")]
+
+
+def test_un_exito_rearma_la_sospecha(settings, sent):
+    alerts.record_run(settings, "getty", ok=False, error="429", leve=True)
+    alerts.record_run(settings, "getty", ok=True)
+    alerts.record_run(settings, "getty", ok=False, error="429", leve=True)
+
+    assert sent == []
+    assert alerts.status(settings, "getty") == "sospecha"

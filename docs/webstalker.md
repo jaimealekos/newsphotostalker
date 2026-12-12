@@ -59,11 +59,18 @@ Hoy el trigger `interval` dispara siempre en la rejilla exacta ancla + n·interv
 - `HttpAdapterError` (y la conversión en `http_base.get_html` y en la llamada JSON de AP) conserva
   `status` y `retry_after` de la `FetchError`.
 - Módulo nuevo `app/ingest/agency_backoff.py`: estado por agencia en `data_dir/agency_backoff.json`
-  (`{"<agencia>": {"level": int, "blocked_until": iso|null, "last_block_at": iso|null}}`, escritura
-  atómica tmp + `os.replace`; fichero ilegible = sin estado, con aviso en el log). Política
-  `backoff.STORE_LADDER` (30 min → 24 h, se reinicia con un éxito). Funciones:
-  `blocked_until(agency, now) -> datetime | None`, `register_block(agency, now, retry_after)`
-  (usa `classify.parse_retry_after` como `min_delay`), `register_success(agency)`. Reloj en UTC con zona.
+  (`{"<agencia>": {"level": int, "blocked_until": iso|null, "last_block_at": iso|null,
+  "last_status": int|null}}`, escritura atómica tmp + `os.replace`; fichero ilegible = sin estado,
+  con aviso en el log). Política `backoff.STORE_LADDER` (30 min → 24 h, se reinicia con un éxito).
+  Funciones: `blocked_until(agency, now) -> datetime | None`,
+  `register_block(agency, now, retry_after, status=None)` (usa `classify.parse_retry_after` como
+  `min_delay`; `status` queda guardado), `ultimo_status(agency) -> int | None`,
+  `register_success(agency)`. Reloj en UTC con zona.
+- `http_base`: todas las peticiones de una agencia guardan un hueco mínimo antes de salir
+  (`REQUEST_GAP`/`REQUEST_SPREAD`, clave `PACE_KEY`; Getty y AFP comparten clave y hueco de 2,5 s
+  + 0,8 s, ~20 peticiones/min). Un 429/403 deja en el log de `http_base` el código y la URL.
+- `alerts`: un fallo leve (solo 429) no avisa la primera vez; queda `sospecha` y el segundo lote
+  fallido seguido manda el aviso. Un 403 u otro error avisa igual que siempre.
 - `runner`: antes de pedir una búsqueda de una agencia HTTP (AP, Getty), si la agencia está
   bloqueada no hace red y deja un `RunLog` de error «<agencia> en retroceso hasta HH:MM (hora
   local) tras un <código>». Si la búsqueda lanza un error cuyo `status` clasifica
@@ -78,7 +85,7 @@ Hoy el trigger `interval` dispara siempre en la rejilla exacta ancla + n·interv
 - El resto de búsquedas de la misma agencia en el mismo lote se saltan sin red.
 - Reuters (Playwright) no pasa por aquí: no consulta ni anota el retroceso.
 - Pruebas: 429 con `Retry-After: 3600` → agencia bloqueada 1 h y la segunda búsqueda de AP del
-  lote no llama al fetcher; 403 → 30 min; un 403 al bajar una ficha corta el resto y bloquea 30
+  lote no llama al fetcher y hereda el código (`bloqueo_status`); 403 → 30 min; un 403 al bajar una ficha corta el resto y bloquea 30
   min; éxito tras vencer → nivel 0; Reuters no toca el retroceso; un 500 sigue reintentándose como
   hoy; el fetcher no repite un 429/403/404 pero sí un 200 vacío o un 3xx final; `_split_response`
   sin la línea del `Retry-After` y con el marcador literal de curl viejo.

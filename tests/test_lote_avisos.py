@@ -35,7 +35,7 @@ def _capturas(monkeypatch):
     monkeypatch.setattr(runner, "get_settings", lambda: SimpleNamespace())
     monkeypatch.setattr(
         runner.alerts, "record_run",
-        lambda s, agency, ok, error=None: avisos.append((agency, ok, error)),
+        lambda s, agency, ok, error=None, **kw: avisos.append((agency, ok, error, kw)),
     )
     return avisos
 
@@ -62,7 +62,10 @@ def test_el_lote_pide_no_avisar_por_busqueda_y_avisa_una_vez_por_agencia(monkeyp
 
     assert len(resultados) == 3
     assert all(kw.get("avisa") is False for kw in llamadas)  # nadie avisa por su cuenta
-    assert sorted(avisos) == [("ap", True, None), ("reuters", False, "no result cards")]
+    assert sorted(avisos) == [
+        ("ap", True, None, {"leve": False}),
+        ("reuters", False, "no result cards", {"leve": False}),
+    ]
 
 
 def test_un_reventon_no_para_el_lote_y_cuenta_como_fallo(monkeypatch):
@@ -84,7 +87,7 @@ def test_un_reventon_no_para_el_lote_y_cuenta_como_fallo(monkeypatch):
 
     assert [r.search_id for r in resultados] == [1, 2]  # la segunda corrió igual
     assert resultados[0].status == "error"
-    assert avisos == [("reuters", False, "RuntimeError: database is locked")]
+    assert avisos == [("reuters", False, "RuntimeError: database is locked", {"leve": False})]
 
 
 def test_borrar_una_busqueda_a_mitad_de_lote_no_es_averia(monkeypatch):
@@ -102,7 +105,7 @@ def test_borrar_una_busqueda_a_mitad_de_lote_no_es_averia(monkeypatch):
     monkeypatch.setattr(runner, "run_search", _run_search_doble)
 
     runner.run_all_enabled()
-    assert avisos == [("reuters", True, None)]
+    assert avisos == [("reuters", True, None, {"leve": False})]
 
 
 def test_si_solo_queda_el_borrado_no_hay_veredicto(monkeypatch):
@@ -140,4 +143,40 @@ def test_una_ejecucion_manual_fallida_si_avisa(monkeypatch):
 
     runner._avisa_de_un_run(SimpleNamespace(), "reuters", RunResult(1, "error", message="boom"))
 
-    assert avisos == [("reuters", False, "boom")]
+    assert avisos == [("reuters", False, "boom", {"leve": False})]
+
+
+def test_un_lote_que_solo_se_topo_con_un_429_avisa_leve(monkeypatch):
+    """Un 429 de la agencia entera (la búsqueda que lo recibió y las saltadas
+    por el retroceso) llega a alerts como fallo leve: no un correo al primero."""
+    _bd_con([(1, "getty"), (2, "getty")], monkeypatch)
+    avisos = _capturas(monkeypatch)
+
+    def _run_search_doble(sid, limit=100, **kw):
+        return RunResult(
+            sid, "error", message="getty en retroceso hasta 09:02 (hora local)",
+            bloqueo_status=429,
+        )
+
+    monkeypatch.setattr(runner, "run_search", _run_search_doble)
+
+    runner.run_all_enabled()
+
+    assert len(avisos) == 1
+    assert avisos[0][:3] == ("getty", False, "getty en retroceso hasta 09:02 (hora local)")
+    assert avisos[0][3] == {"leve": True}
+
+
+def test_un_403_no_es_un_fallo_leve(monkeypatch):
+    _bd_con([(1, "getty")], monkeypatch)
+    avisos = _capturas(monkeypatch)
+    monkeypatch.setattr(
+        runner, "run_search",
+        lambda sid, limit=100, **kw: RunResult(
+            sid, "error", message="403", bloqueo_status=403,
+        ),
+    )
+
+    runner.run_all_enabled()
+
+    assert avisos[0][3] == {"leve": False}

@@ -94,12 +94,13 @@ def blocked_until(agencia: str, ahora: datetime) -> datetime | None:
 
 
 def register_block(
-    agencia: str, ahora: datetime, retry_after: str | None
+    agencia: str, ahora: datetime, retry_after: str | None, status: int | None = None
 ) -> backoff.BackoffState:
     """Anota un bloqueo (429/403) y devuelve el estado resultante.
 
     ``retry_after`` es la cabecera del servidor, si la mandó: se respeta como
-    mínimo sin saltarse el último escalón.
+    mínimo sin saltarse el último escalón. ``status`` queda guardado para saber
+    después si el bloqueo fue un 429 (la agencia pide ritmo) o un 403 (muro).
     """
     datos = _carga()
     estado = backoff.register_block(
@@ -108,9 +109,18 @@ def register_block(
         ahora,
         min_delay=classify.parse_retry_after(retry_after, ahora),
     )
-    datos[agencia] = _entrada(estado)
+    datos[agencia] = {**_entrada(estado), "last_status": status}
     _guarda(datos)
     return estado
+
+
+def ultimo_status(agencia: str) -> int | None:
+    """Código HTTP del último bloqueo anotado (429, 403), si se conoce."""
+    entrada = _carga().get(agencia)
+    if not isinstance(entrada, dict):
+        return None
+    valor = entrada.get("last_status")
+    return valor if isinstance(valor, int) else None
 
 
 def register_success(agencia: str) -> backoff.BackoffState:

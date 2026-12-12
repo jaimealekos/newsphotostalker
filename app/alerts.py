@@ -9,6 +9,9 @@ reinicios del contenedor):
   reintenta el aviso).
 * runs fallidos sucesivos -> silencio (ya se avisó de este tramo).
 * run bueno -> estado ``ok``; el disparador queda rearmado.
+* fallo leve (un 429: la agencia pide ritmo) -> no avisa la primera vez; queda
+  ``sospecha`` y el segundo lote fallido seguido envía el aviso. Un 429 aislado
+  se cura solo y no hay nada que hacer con él.
 
 La entrega es un POST JSON ``{subject, message}`` al webhook configurado
 (``alerts.webhook_url``; apúntalo a cualquier flujo que reenvíe por email).
@@ -32,12 +35,27 @@ log = logging.getLogger("alerts")
 _LOCK = Lock()
 
 
-def record_run(settings: Settings, agency: str, ok: bool, error: str | None = None) -> None:
-    """Registra el resultado de un run y dispara el aviso si toca."""
+def record_run(
+    settings: Settings,
+    agency: str,
+    ok: bool,
+    error: str | None = None,
+    *,
+    leve: bool = False,
+) -> None:
+    """Registra el resultado de un run y dispara el aviso si toca.
+
+    ``leve`` marca los fallos que se curan solos (un 429): no avisan hasta
+    repetirse en el lote siguiente.
+    """
     cfg = settings.alerts
     if not cfg.enabled or not cfg.webhook_url or agency not in cfg.agencies:
         return
-    _flanco(settings, agency, ok, error, lambda: _send(cfg, agency, error or "(sin detalle)"))
+    _flanco(
+        settings, agency, ok, error,
+        lambda: _send(cfg, agency, error or "(sin detalle)"),
+        leve=leve,
+    )
 
 
 def vigila(settings: Settings, clave: str, ok: bool, asunto: str, mensaje: str) -> None:
@@ -65,15 +83,28 @@ def informa(settings: Settings, asunto: str, mensaje: str) -> None:
     _post(cfg, asunto, mensaje)
 
 
-def _flanco(settings: Settings, clave: str, ok: bool, detalle: str | None, enviar) -> None:
-    """La máquina de estados del aviso por flanco, común a todo lo vigilado."""
+def _flanco(
+    settings: Settings,
+    clave: str,
+    ok: bool,
+    detalle: str | None,
+    enviar,
+    *,
+    leve: bool = False,
+) -> None:
+    """La máquina de estados del aviso por flanco, común a todo lo vigilado.
+
+    Un fallo ``leve`` (429) no avisa la primera vez: queda en ``sospecha`` y
+    solo el segundo lote fallido seguido manda el correo. El 429 se cura solo;
+    avisar del primero es el correo semanal de Getty (26-11, 05-12, 12-12).
+    """
     path = _state_path(settings)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with _LOCK:
         state = _load(path)
         entry = state.get(clave) or {}
         if ok:
-            if entry.get("status") == "failing":
+            if entry.get("status") in ("failing", "sospecha"):
                 log.info("%s vuelve a funcionar; disparador rearmado", clave)
             state[clave] = {"status": "ok", "since": now}
             _save(path, state)
@@ -81,6 +112,16 @@ def _flanco(settings: Settings, clave: str, ok: bool, detalle: str | None, envia
 
         if entry.get("status") == "failing":
             return  # ya se avisó de este tramo de fallos
+
+        if leve and entry.get("status") != "sospecha":
+            state[clave] = {
+                "status": "sospecha",
+                "since": now,
+                "first_error": detalle,
+            }
+            _save(path, state)
+            log.warning("%s: fallo leve (%s); no se avisa hasta que se repita", clave, detalle)
+            return
 
         if enviar():
             state[clave] = {"status": "failing", "since": now, "first_error": detalle}
@@ -90,7 +131,7 @@ def _flanco(settings: Settings, clave: str, ok: bool, detalle: str | None, envia
 
 
 def status(settings: Settings, agency: str) -> str | None:
-    """Estado actual guardado de una agencia: 'ok', 'failing' o None."""
+    """Estado actual guardado de una agencia: 'ok', 'failing', 'sospecha' o None."""
     entry = _load(_state_path(settings)).get(agency) or {}
     return entry.get("status")
 

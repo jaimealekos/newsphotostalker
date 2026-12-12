@@ -348,7 +348,9 @@ Actualización a 1.3: las sesiones previas se cierran una vez.
 
 Opcional. `alerts.webhook_url`: POST JSON `{subject, message}`. Disparo por
 flanco: un aviso al primer fallo tras funcionar; silencio mientras dure;
-rearme al recuperarse.
+rearme al recuperarse. Excepción: un fallo que solo sea un 429 (la agencia
+pidiendo ritmo) no avisa la primera vez; si el lote siguiente vuelve a fallar,
+entonces sí. Un 429 se cura solo y el correo no daba nada que hacer.
 
 | Aviso | Condición | Filtro `alerts.agencies` |
 |---|---|---|

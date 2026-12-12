@@ -68,9 +68,10 @@ def test_el_estado_queda_como_dice_el_contrato(datos):
     agency_backoff.register_block("ap", AHORA, None)
 
     guardado = json.loads((datos / agency_backoff.ARCHIVO).read_text(encoding="utf-8"))
-    assert set(guardado["ap"]) == {"level", "blocked_until", "last_block_at"}
+    assert set(guardado["ap"]) == {"level", "blocked_until", "last_block_at", "last_status"}
     assert guardado["ap"]["level"] == 1
     assert guardado["ap"]["blocked_until"].startswith("2026-09-30T12:30")
+    assert guardado["ap"]["last_status"] is None
 
 
 def test_una_agencia_no_se_contagia_de_otra(datos):
@@ -311,7 +312,11 @@ def test_una_busqueda_de_ap_bloqueada_no_vuelve_a_llamar_al_fetcher(bd, tmp_path
 
     assert llamadas["search"] == 1  # la segunda ni abre el adaptador
     assert primera.status == "error" and "429" in primera.message
+    assert primera.bloqueo_status == 429
     assert segunda.status == "error" and "retroceso" in segunda.message
+    # La búsqueda saltada hereda el código del bloqueo anotado: el aviso del
+    # lote sabe que fue un 429 y no lo trata como muro.
+    assert segunda.bloqueo_status == 429
     assert re.search(r"hasta \d{2}:\d{2} \(hora local\)", segunda.message)
 
 
@@ -344,6 +349,7 @@ def test_un_403_al_bajar_una_ficha_corta_el_lote_y_bloquea_30_min(bd, tmp_path, 
     assert descargas == ["a"]  # la segunda ni se intenta
     assert r.status == "error"
     assert "403" in r.message and "retroceso" in r.message
+    assert r.bloqueo_status == 403
     ahora = datetime.now(timezone.utc)
     hasta = agency_backoff.blocked_until("ap", ahora)
     assert hasta is not None
@@ -421,3 +427,12 @@ def test_reuters_no_toca_el_retroceso_por_agencia(tmp_path, monkeypatch):
 
     assert r.status == "error"
     assert tocado == []  # ni consulta ni anota el retroceso
+
+
+def test_el_codigo_del_bloqueo_queda_guardado(datos):
+    """El 429 y el 403 no se tratan igual en el aviso: hay que recordar cuál fue."""
+    agency_backoff.register_block("getty", AHORA, None, 429)
+    assert agency_backoff.ultimo_status("getty") == 429
+
+    agency_backoff.register_success("getty")
+    assert agency_backoff.ultimo_status("getty") is None

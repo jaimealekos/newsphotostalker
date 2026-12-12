@@ -447,7 +447,7 @@ def _captura_lote(monkeypatch):
     capturado: list[tuple] = []
     monkeypatch.setattr(
         runner.alerts, "record_run",
-        lambda settings, agency, ok, error=None: capturado.append((agency, ok, error)),
+        lambda settings, agency, ok, error=None, **kw: capturado.append((agency, ok, error)),
     )
     monkeypatch.setattr(runner, "get_settings", lambda: None)
     return runner, capturado
