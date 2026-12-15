@@ -17,3 +17,21 @@ services:
     volumes:
       - ./data:/srv/app/data                              # BD + fotos (persistente)
       - ./config.local.yaml:/srv/app/config.local.yaml:ro  # credenciales/config
+
+  # Túnel SOCKS5 opcional por otra máquina (otra IP, otro proveedor) para
+  # comprobaciones cruzadas a mano, p. ej. ver si un bloqueo de Reuters es de la
+  # IP del servidor. La app NO sale por él. Solo arranca con el perfil «tunnel»
+  # (docker compose --profile tunnel up -d). En ./tunnel (fuera de git): clave
+  # dedicada, known_hosts y tunnel.env con TUNNEL_HOST=usuario@host y
+  # TUNNEL_PORT. Ver deploy/README.md.
+  tunnel:
+    profiles: ["tunnel"]
+    build: deploy/tunnel
+    image: newsphotostalker-tunnel:latest
+    init: true
+    restart: unless-stopped
+    env_file: ./tunnel/tunnel.env
+    ports:
+      - "127.0.0.1:1081:1080"   # solo desde el propio servidor
+    volumes:
+      - ./tunnel:/tunnel:ro

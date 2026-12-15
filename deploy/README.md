@@ -109,6 +109,21 @@ es esto:
 sesión*). Viaja un JSON con las cookies ya descifradas, así que cruza entre
 sistemas. No te ahorra el login, lo mueve a donde hay pantalla.
 
+### Túnel opcional para comprobaciones cruzadas
+
+Servicio `tunnel` del compose: SOCKS5 en `127.0.0.1:1081` del servidor, que sale
+por otra máquina vía `ssh -D`. Sirve para mirar una web desde otra IP (p. ej.
+si un bloqueo de Reuters es de la IP del servidor o general). La app no sale
+por él.
+
+1. En el servidor, `./tunnel/id_ed25519` (clave dedicada, sin frase) y
+   `./tunnel/known_hosts` con la huella del otro extremo; la pública, en su
+   `authorized_keys`.
+2. `./tunnel/tunnel.env` con `TUNNEL_HOST=usuario@host` y
+   `TUNNEL_PORT=<puerto ssh>`.
+3. `docker compose --profile tunnel up -d --build`. Prueba:
+   `curl --socks5-hostname 127.0.0.1:1081 https://ifconfig.me`.
+
 ## 3. systemd + nginx (sin Docker)
 
 Plantillas en este directorio:
