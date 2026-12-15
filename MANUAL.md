@@ -171,7 +171,8 @@ registro.
 HTTP 429 o 403 de AP, Getty o AFP: agencia en retroceso de 30 min a 24 h; un
 escalón por bloqueo; vuelta a cero al primer éxito de esa agencia. Durante el
 retroceso, el lote la salta sin tocar la red. Bloqueo a mitad de descarga: se
-cortan las descargas restantes del lote. Si una agencia queda en retroceso, sus
+cortan las descargas restantes del lote y el cursor de la búsqueda no avanza:
+la pasada siguiente recoge las que faltaron. Si una agencia queda en retroceso, sus
 búsquedas fallidas se reintentan solas al acabar el retroceso (hasta 3 veces,
 nunca más tarde del siguiente refresco). Pausas entre páginas y fichas con
 componente aleatorio.

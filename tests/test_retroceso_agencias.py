@@ -436,3 +436,37 @@ def test_el_codigo_del_bloqueo_queda_guardado(datos):
 
     agency_backoff.register_success("getty")
     assert agency_backoff.ultimo_status("getty") is None
+
+
+def test_un_bloqueo_a_mitad_de_descargas_no_mueve_el_cursor(bd, tmp_path, monkeypatch):
+    """15-12-2026: Getty bajó las 26 fotos más nuevas, dio 429 y el cursor
+    saltó a la más nueva; las que faltaban quedaron detrás, perdidas."""
+    monkeypatch.setattr(agency_backoff, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(runner, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    nueva = datetime(2026, 12, 14, 9, 55, tzinfo=timezone.utc)
+
+    class _Adapter:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def search(self, **kwargs):
+            return [
+                SimpleNamespace(external_id="nueva", captured_at=nueva),
+                SimpleNamespace(external_id="vieja", captured_at=nueva - timedelta(hours=3)),
+            ]
+
+    def _store(adapter, search_id, agency, raw):
+        if raw.external_id == "vieja":
+            raise HttpAdapterError("muro en la ficha", status=429)
+
+    monkeypatch.setattr(runner, "get_adapter", lambda agency, settings: _Adapter())
+    monkeypatch.setattr(runner, "_store_asset", _store)
+
+    r = runner._run_search_locked(1, 100, runner._USE_CURSOR, None, avisa=False)
+
+    assert r.status == "error" and r.new_assets == 1
+    with runner.session_scope() as session:
+        assert session.get(Search, 1).cursor is None

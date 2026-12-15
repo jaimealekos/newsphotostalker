@@ -335,7 +335,12 @@ def _run_search_locked(search_id: int, limit: int, since, page_cap, avisa: bool 
             search.last_run_at = utcnow()
             search.last_status = result.status
             search.last_error = result.message or None
-            if new_cursor is not None:
+            # Solo una pasada ENTERA mueve el cursor. El listado viene de nuevo
+            # a viejo: si un 429 corta las descargas, lo guardado es lo más
+            # nuevo y lo que faltaba quedaba por detrás del cursor, perdido para
+            # siempre (15-12-2026, Getty). Sin moverlo, la próxima pasada lo
+            # recoge; lo ya guardado se salta por su identificador.
+            if new_cursor is not None and result.status != "error":
                 search.cursor = _as_aware(new_cursor)
             try:
                 result.purged_assets = purge_search(session, search)
