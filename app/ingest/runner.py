@@ -102,6 +102,9 @@ class RunResult:
     #: fue un bloqueo de la agencia. Distingue el 429 —la agencia pide ritmo y
     #: se reintenta sola— del 403, que es un muro de verdad.
     bloqueo_status: int | None = None
+    #: Agencia de la búsqueda; la rellenan ``run_search`` o el lote (en los
+    #: retornos tempranos de ``run_search``, p. ej. búsqueda inexistente, va vacía).
+    agency: str = ""
 
 
 def run_search(
@@ -252,7 +255,7 @@ def _run_search_locked(search_id: int, limit: int, since, page_cap, avisa: bool 
         run_id = run.id
 
     since_for_search = cursor if since is _USE_CURSOR else since
-    result = RunResult(search_id=search_id, status="ok")
+    result = RunResult(search_id=search_id, status="ok", agency=agency)
     new_cursor = cursor
     es_http = agency in HTTP_AGENCIES
     bloqueada_hasta = (
@@ -424,6 +427,49 @@ def _summarise(result: RunResult) -> str:
     return ", ".join(parts)
 
 
+def run_selected(search_ids, limit: int = 100, avisa: bool = True) -> list[RunResult]:
+    """Run the enabled searches among ``search_ids`` once, as one batch.
+
+    Mismo veredicto y captura de reventones que :func:`run_all_enabled`, pero
+    solo con las búsquedas indicadas que sigan activas. Lo usa el reintento
+    programado tras un retroceso y el propio lote completo.
+
+    ``avisa=False`` (el reintento) no toca los avisos: un 429 repetido a los
+    pocos minutos no es «el lote siguiente», y el veredicto sigue siendo del
+    refresco diario.
+    """
+    ids = list(search_ids)
+    with session_scope() as session:
+        busquedas = session.execute(
+            select(Search.id, Search.agency).where(
+                Search.enabled.is_(True), Search.id.in_(ids)
+            )
+        ).all()
+
+    resultados: list[tuple[str, RunResult]] = []
+    for sid, agency in busquedas:
+        try:
+            resultado = run_search(sid, limit=limit, avisa=False)
+        except Exception as exc:  # noqa: BLE001
+            # Un reventón que el runner no atrapa (la BD bloqueada al anotar el
+            # RunLog, un hilo que no arranca) ni para el lote ni desaparece del
+            # veredicto. Sin esta anotación, la agencia se juzgaba solo por las
+            # búsquedas que llegaron a devolver algo: una que reventara así en
+            # todos los ciclos quedaba en silencio eterno, y encima el éxito de
+            # sus hermanas rearmaba el flanco — las dos mitades de lo que este
+            # cambio vino a arreglar.
+            log.exception("la búsqueda %s reventó fuera del runner", sid)
+            resultado = RunResult(
+                sid, "error", message=f"{type(exc).__name__}: {exc}", agency=agency
+            )
+        if not resultado.agency:
+            resultado.agency = agency
+        resultados.append((agency, resultado))
+    if avisa:
+        _avisa_del_lote(resultados)
+    return [resultado for _, resultado in resultados]
+
+
 def run_all_enabled(limit: int = 100) -> list[RunResult]:
     """Run every enabled search once (used by the scheduler and CLI).
 
@@ -440,25 +486,7 @@ def run_all_enabled(limit: int = 100) -> list[RunResult]:
         busquedas = session.execute(
             select(Search.id, Search.agency).where(Search.enabled.is_(True))
         ).all()
-
-    resultados: list[tuple[str, RunResult]] = []
-    for sid, agency in busquedas:
-        try:
-            resultados.append((agency, run_search(sid, limit=limit, avisa=False)))
-        except Exception as exc:  # noqa: BLE001
-            # Un reventón que el runner no atrapa (la BD bloqueada al anotar el
-            # RunLog, un hilo que no arranca) ni para el lote ni desaparece del
-            # veredicto. Sin esta anotación, la agencia se juzgaba solo por las
-            # búsquedas que llegaron a devolver algo: una que reventara así en
-            # todos los ciclos quedaba en silencio eterno, y encima el éxito de
-            # sus hermanas rearmaba el flanco — las dos mitades de lo que este
-            # cambio vino a arreglar.
-            log.exception("la búsqueda %s reventó fuera del runner", sid)
-            resultados.append(
-                (agency, RunResult(sid, "error", message=f"{type(exc).__name__}: {exc}"))
-            )
-    _avisa_del_lote(resultados)
-    return [resultado for _, resultado in resultados]
+    return run_selected([sid for sid, _ in busquedas], limit=limit)
 
 
 def _solo_ritmo(result: RunResult) -> bool:

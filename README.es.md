@@ -31,7 +31,9 @@ máquina local.
 - Retención por búsqueda: por antigüedad (meses) o por espacio (MB). Purga
   automática.
 - Retroceso ante HTTP 429/403: agencia en pausa de 30 min a 24 h, un escalón
-  por bloqueo, vuelta a cero al primer éxito.
+  por bloqueo, vuelta a cero al primer éxito. Si una agencia queda en retroceso,
+  sus búsquedas fallidas se reintentan solas al acabar el retroceso (hasta 3
+  veces, nunca más tarde del siguiente refresco).
 - Módulo de descarga propio opcional para Getty/AFP.
 - Avisos por webhook, por flanco.
 - User-Agent de Chrome al día (API de versiones de Google, caché semanal).

@@ -30,7 +30,9 @@ machine.
 - Backfill: retrieval of older images up to the retention limit.
 - Retention per search: by age (months) or by size (MB). Automatic purge.
 - Backoff on HTTP 429/403: agency paused 30 min to 24 h, step per block,
-  reset on success.
+  reset on success. If an agency is backed off, its failed searches are retried
+  automatically when the backoff ends (up to 3 times, never later than the next
+  refresh).
 - Optional user fetch module for Getty/AFP.
 - Webhook alerts, edge-triggered.
 - Chrome User-Agent kept current (Google version API, weekly cache).

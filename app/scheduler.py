@@ -21,12 +21,19 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from ._vendor.webstalker import jitter
 from .config import get_settings
 from .database import session_scope
-from .ingest.runner import run_all_enabled, run_search
+from .ingest import agency_backoff
+from .ingest.runner import RunResult, run_all_enabled, run_search, run_selected
 from .models import MIN_REFRESH_HOURS, AppSettings, refresh_hours
 
 #: margen (segundos) por debajo del cual no se adelanta el disparo: pegado a
 #: ``now`` no aporta nada y complica la ventana de ``misfire_grace_time``.
 MARGEN_MINIMO_S = 60
+
+#: Retraso del reintento tras un retroceso, para no golpear justo al vencer.
+MARGEN_REINTENTO = timedelta(minutes=2)
+
+#: Reintentos encadenados como máximo por agencia tras un lote.
+REINTENTOS_MAX = 3
 
 log = logging.getLogger("scheduler")
 
@@ -88,8 +95,94 @@ def _run_all_body() -> None:
         results = run_all_enabled()
         oks = sum(1 for r in results if r.status != "error")
         log.info("refresh-all: %s búsquedas (%s ok)", len(results), oks)
+        _programa_reintentos(results, 1)
     except Exception:  # noqa: BLE001
         log.exception("refresh-all crashed")
+
+
+
+# --- reintento tras retroceso ----------------------------------------------
+def _reintento_job(search_ids: list[int], siguiente_intento: int) -> None:
+    """Corre las búsquedas en error y encadena el siguiente reintento."""
+    try:
+        resultados = run_selected(search_ids, avisa=False)
+    except Exception:  # noqa: BLE001
+        log.exception("el reintento programado de las búsquedas %s reventó", search_ids)
+        return
+    _programa_reintentos(resultados, siguiente_intento)
+
+
+def _proximo_refresco() -> datetime | None:
+    """Próximo disparo del refresco global, aware.
+
+    Dentro de ``_run_all_job`` el trabajo ya disparado no existe todavía (se
+    reprograma en su ``finally``), así que sin él se calcula el slot de la
+    rejilla menos la ventana de jitter, que solo adelanta el disparo.
+    """
+    trabajo = get_scheduler().get_job(REFRESH_JOB_ID)
+    proximo = getattr(trabajo, "next_run_time", None)
+    if proximo is not None:
+        return proximo
+    interval, anchor, _ = _refresh_schedule()
+    slot = _next_slot(datetime.now(), anchor, interval)
+    jitter_min = _jitter_minutos(get_settings().refresh_jitter_minutes, interval)
+    return (slot - timedelta(minutes=jitter_min)).astimezone()
+
+
+def _programa_reintentos(resultados: list[RunResult], intento: int) -> None:
+    """Programa un reintento único por agencia en retroceso con búsquedas en error.
+
+    Cada reintento vuelve a llamar aquí con ``intento + 1``; nunca pasa de
+    ``REINTENTOS_MAX`` ni se adelanta al próximo refresco global. Ningún fallo
+    de esta función puede tumbar el lote que la llama.
+    """
+    try:
+        ahora = datetime.now(timezone.utc)
+        errores: dict[str, list[int]] = {}
+        for resultado in resultados:
+            if resultado.status == "error" and resultado.agency:
+                errores.setdefault(resultado.agency, []).append(resultado.search_id)
+        if not errores:
+            return
+
+        sched = get_scheduler()
+        for agencia, search_ids in errores.items():
+            if intento > REINTENTOS_MAX:
+                log.info(
+                    "%s: reintento descartado: tope de %s reintentos alcanzado",
+                    agencia, REINTENTOS_MAX,
+                )
+                continue
+            hasta = agency_backoff.blocked_until(agencia, ahora)
+            if hasta is None:
+                continue
+            run_date = hasta + MARGEN_REINTENTO
+            proximo = _proximo_refresco()
+            if proximo is not None and run_date >= proximo:
+                log.info(
+                    "%s: reintento descartado: el refresco global llega antes (%s)",
+                    agencia, proximo,
+                )
+                continue
+            sched.add_job(
+                _reintento_job,
+                trigger="date",
+                run_date=run_date,
+                args=[search_ids, intento + 1],
+                id=f"retry-{agencia}",
+                replace_existing=True,
+                misfire_grace_time=300,
+            )
+            log.info(
+                "%s: reintento %s/%s de %d búsquedas programado para %s (tras retroceso)",
+                agencia,
+                intento,
+                REINTENTOS_MAX,
+                len(search_ids),
+                run_date.astimezone().strftime("%H:%M"),
+            )
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudieron programar los reintentos tras retroceso")
 
 
 def _run_all_job() -> None:
