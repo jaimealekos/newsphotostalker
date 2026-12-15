@@ -11,6 +11,10 @@ services:
     image: newsphotostalker:latest
     init: true
     restart: unless-stopped
+    environment:
+      # Zona horaria de la app: la hora del refresco diario («desde las 07:00»)
+      # y las horas de los avisos son locales. Sin esto, UTC.
+      TZ: ${TZ:-UTC}
     ports:
       - "8000:8000"
       - "6080:6080"   # noVNC del login asistido de Reuters (lo abre el flujo)

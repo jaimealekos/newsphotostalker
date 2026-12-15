@@ -109,6 +109,19 @@ es esto:
 sesión*). Viaja un JSON con las cookies ya descifradas, así que cruza entre
 sistemas. No te ahorra el login, lo mueve a donde hay pantalla.
 
+### Zona horaria
+
+La hora del refresco diario y las de los avisos son las del contenedor, UTC por
+defecto. Para otra, `TZ` en el entorno del compose, p. ej. en un
+`docker-compose.override.yml` junto al principal:
+
+```yaml
+services:
+  newsphotostalker:
+    environment:
+      TZ: Europe/Madrid
+```
+
 ### Túnel opcional para comprobaciones cruzadas
 
 Servicio `tunnel` del compose: SOCKS5 en `127.0.0.1:1081` del servidor, que sale

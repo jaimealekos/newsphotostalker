@@ -152,7 +152,8 @@ en Getty y AFP y retroceso de la agencia.
 ## 6. Refresco
 
 Global: todas las búsquedas activas en un lote. Ajustes: intervalo (horas o
-días) y hora de inicio. Mínimo: 24 h. Un intervalo menor se rechaza en el
+días) y hora de inicio, en la zona horaria del proceso (Docker: `TZ`, UTC por
+defecto; ver deploy/README.md). Mínimo: 24 h. Un intervalo menor se rechaza en el
 panel; uno menor guardado en la base se sustituye por 24 h, con nota en el
 registro.
 
