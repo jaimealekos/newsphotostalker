@@ -34,6 +34,8 @@ machine.
   automatically when the backoff ends (up to 3 times, never later than the next
   refresh).
 - Optional user fetch module for Getty/AFP.
+- Getty/AFP share a cap of `getty_fichas_por_hora` large photo detail pages per
+  hour (default 20; 0 = always keep the 612 px comp).
 - Webhook alerts, edge-triggered.
 - Chrome User-Agent kept current (Google version API, weekly cache).
 
@@ -121,6 +123,8 @@ Searches run headless thereafter.
   visible. Disabled after a failure until a manual sign-in.
 - Assisted sign-in (Docker): alert carries a link to `/reuters/asistido`.
   User solves the CAPTCHA in noVNC; the program enters the credentials.
+  It opens Chrome without Playwright (over CDP), because DataDome blocks
+  Playwright-launched Chrome at sign-in.
 - Server without display: `sh deploy/docker/login_novnc.sh`, or export the
   session on another machine (`exportar sesión`) and import it
   (`importar sesión`).

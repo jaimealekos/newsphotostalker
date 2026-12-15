@@ -36,18 +36,39 @@ this adapter uses plain HTTP — no browser required. The verified contract:
 from __future__ import annotations
 
 import html as html_lib
+import logging
 import re
 import time
 import unicodedata
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import quote_plus
 
 from dateutil import parser as dateparser
 
 from .._vendor.webstalker import classify, jitter
+from .._vendor.webstalker.budget import RequestBudget
 from .base import RawAsset
 from .http_base import HttpAdapter, HttpAdapterError
+
+log = logging.getLogger("getty")
+
+#: Ventana del tope de fichas grandes: una hora deslizante.
+FICHAS_WINDOW_S = 3600.0
+
+#: Un presupuesto por ruta y proceso: Getty y AFP comparten el mismo fichero y
+#: por tanto el mismo tope. Como los ritmos de ``http_base._PACERS``.
+_PRESUPUESTOS: dict[Path, RequestBudget] = {}
+
+
+def _presupuesto_para(data_dir) -> RequestBudget:
+    if data_dir is None:
+        return RequestBudget(None, window_s=FICHAS_WINDOW_S)
+    ruta = Path(data_dir) / "getty_fichas.json"
+    if ruta not in _PRESUPUESTOS:
+        _PRESUPUESTOS[ruta] = RequestBudget(ruta, window_s=FICHAS_WINDOW_S)
+    return _PRESUPUESTOS[ruta]
 
 # Dominio regional: el .com bloquea a la app desde el 30-10-2026 (ver arriba).
 SITE = "https://www.gettyimages.es"
@@ -95,6 +116,8 @@ class GettyAdapter(HttpAdapter):
     def __init__(self, settings, credentials, agency: str = "getty"):
         super().__init__(settings, credentials)
         self.agency = agency
+        self._tope_avisado = False
+        self._load_error_avisado = False
 
     # -- url building ------------------------------------------------------
     def build_search_url(self, kind: str, query: str, page: int = 1) -> str:
@@ -193,6 +216,20 @@ class GettyAdapter(HttpAdapter):
 
     def _comp_url(self, asset: RawAsset) -> str | None:
         url = asset.detail_url or f"{DETAIL_BASE}/{asset.external_id}"
+        tope = getattr(self.settings, "getty_fichas_por_hora", 20)
+        presupuesto = _presupuesto_para(getattr(self.settings, "data_dir", None))
+        if presupuesto.load_error and not self._load_error_avisado:
+            log.warning("%s: %s", self.agency, presupuesto.load_error)
+            self._load_error_avisado = True
+        if not presupuesto.try_spend(tope):
+            if not self._tope_avisado:
+                log.info(
+                    "%s: tope de %d fichas por hora alcanzado; se guarda el comp de 612",
+                    self.agency,
+                    tope,
+                )
+                self._tope_avisado = True
+            return None
         try:
             page_html = self.get_html(url)
         except HttpAdapterError as exc:

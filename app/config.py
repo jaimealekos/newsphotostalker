@@ -159,6 +159,12 @@ class Settings:
     # que espera a que un humano resuelva el captcha. Ver
     # app/ingest/reuters_asistido.py.
     reuters_asistido_minutos: int = 15
+    # Tope de fichas grandes de Getty/AFP por hora (ventana deslizante de 3600 s).
+    # Cada foto nueva pide una ficha para sacar el comp grande, pero Getty
+    # responde 429 tras ~26-40 fichas aunque vayan espaciadas. Al agotarse se
+    # guarda el comp de 612 del listado. Compartido por Getty y AFP; 0 = nunca se
+    # piden fichas (todo a 612). Ver app/ingest/getty.py.
+    getty_fichas_por_hora: int = 20
     # URL base pública del noVNC tal como la abre el navegador del humano. Sin
     # ella se deduce de la petición: http://<host del panel>:6080/vnc.html.
     novnc_url: str | None = None
@@ -317,6 +323,17 @@ def _bloqueo_pausa_horas(raw: object) -> int:
     return raw
 
 
+def _getty_fichas_por_hora(raw: object) -> int:
+    """Valida ``getty_fichas_por_hora``: entero >= 0, por defecto 20."""
+    if raw is None:
+        return 20
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        raise ValueError(
+            f"getty_fichas_por_hora debe ser un entero >= 0, no {raw!r}"
+        )
+    return raw
+
+
 def _asistido_minutos(raw: object) -> int:
     """Valida ``reuters_asistido_minutos``: entero >= 1, por defecto 15."""
     if raw is None:
@@ -413,6 +430,7 @@ def get_settings() -> Settings:
             raw.get("reuters_bloqueo_pausa_horas")
         ),
         reuters_asistido_minutos=_asistido_minutos(raw.get("reuters_asistido_minutos")),
+        getty_fichas_por_hora=_getty_fichas_por_hora(raw.get("getty_fichas_por_hora")),
         novnc_url=_url_opcional("novnc_url", raw.get("novnc_url")),
         panel_url=_url_opcional("panel_url", raw.get("panel_url")),
         agencies=agencies,

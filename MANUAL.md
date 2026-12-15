@@ -183,6 +183,11 @@ Getty y AFP, 2,5 s (unas 20 por minuto). Es lo que evita la ráfaga de fichas y
 fotos que se lleva un 429 (Getty, 12-12-2026: 9 fotos en 18 s). El registro del
 servicio anota código y URL de cada petición bloqueada.
 
+Además, Getty y AFP comparten un tope de `getty_fichas_por_hora` fichas grandes
+por hora (20 por defecto, ventana deslizante de 3600 s persistida en
+`data/getty_fichas.json`): agotado el tope no se pide la ficha y se guarda el
+comp de 612 del listado; `0` = nunca se piden fichas (todo a 612).
+
 User-Agent de Chrome: versión tomada de la API de Google, caché semanal. Sin
 red: estimación por calendario, por detrás de la real; reintento como mucho
 cada hora.
@@ -258,7 +263,9 @@ Fracaso: aviso de sesión caducada con la causa.
 Login automático detenido por CAPTCHA: el aviso lleva enlace
 `<panel_url>/reuters/asistido` (sin `panel_url`, solo la ruta). La página abre
 noVNC. El usuario resuelve el CAPTCHA; el programa teclea usuario y contraseña,
-detecta la entrada, guarda y avisa.
+detecta la entrada, guarda y avisa. El asistido abre Chrome sin Playwright
+(conectado por CDP) porque DataDome bloquea en el login al Chrome lanzado por
+Playwright.
 
 - Nunca teclea con CAPTCHA a la vista.
 - Contraseña enviada como mucho una vez por flujo. Con el login automático

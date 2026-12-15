@@ -57,6 +57,13 @@ reuters_bloqueo_pausa_horas: 24
 # programa rellena usuario y contraseña; tú solo resuelves el CAPTCHA. Este es el
 # tiempo máximo (minutos, entero >= 1) que espera antes de rendirse.
 reuters_asistido_minutos: 15
+
+# Tope de fichas grandes de Getty/AFP por hora (entero >= 0, ventana deslizante
+# de una hora, compartido por ambas agencias). Cada foto nueva pide la ficha de
+# detalle para sacar el comp grande, pero Getty responde 429 tras ~26-40 fichas
+# aunque vayan espaciadas; al llegar al tope se guarda el comp de 612 del
+# listado. 0 = nunca se piden fichas (todos los comps a 612).
+getty_fichas_por_hora: 20
 # URL pública de noVNC tal como la abre TU navegador. Opcional; sin ella se deduce
 # del panel: http://<host del panel>:6080/vnc.html
 # novnc_url: http://servidor:6080/vnc.html

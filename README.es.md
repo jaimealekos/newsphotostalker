@@ -35,6 +35,8 @@ máquina local.
   sus búsquedas fallidas se reintentan solas al acabar el retroceso (hasta 3
   veces, nunca más tarde del siguiente refresco).
 - Módulo de descarga propio opcional para Getty/AFP.
+- Getty y AFP comparten un tope de `getty_fichas_por_hora` fichas grandes por
+  hora (20 por defecto; 0 = todo a 612).
 - Avisos por webhook, por flanco.
 - User-Agent de Chrome al día (API de versiones de Google, caché semanal).
 
@@ -122,6 +124,8 @@ ventana de navegador. Al cerrarla, la sesión se comprueba y se guarda en
   la vista. Bloqueado tras un fallo hasta una entrada manual.
 - Login asistido (Docker): el aviso lleva enlace a `/reuters/asistido`. El
   usuario resuelve el CAPTCHA en noVNC; el programa teclea las credenciales.
+  Abre Chrome sin Playwright (conectado por CDP), porque DataDome bloquea en
+  el login al Chrome lanzado por Playwright.
 - Servidor sin pantalla: `sh deploy/docker/login_novnc.sh`, o exportar la
   sesión en otra máquina (`exportar sesión`) e importarla (`importar sesión`).
 - Bloqueo de IP por DataDome (la página entera es el muro; un marco de

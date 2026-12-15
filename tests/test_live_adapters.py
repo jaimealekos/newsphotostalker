@@ -102,8 +102,10 @@ def test_getty_has_results_tolera_un_fallo_no_bloqueante(monkeypatch):
     assert ad._has_results("photographer", "Oscar del Pozo") is False
 
 
-def test_getty_comp_url_relanza_el_bloqueo(monkeypatch):
-    ad = GettyAdapter(_settings(), _settings().credentials_for("getty"), agency="getty")
+def test_getty_comp_url_relanza_el_bloqueo(monkeypatch, tmp_path):
+    settings = _settings()
+    settings.data_dir = tmp_path  # el tope de fichas guarda su cuenta en data_dir
+    ad = GettyAdapter(settings, settings.credentials_for("getty"), agency="getty")
 
     def _revienta(url):
         raise HttpAdapterError("rate", status=429)
