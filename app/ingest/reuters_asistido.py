@@ -275,6 +275,7 @@ def _abre_adaptador(settings):
     adapter = ReutersAdapter(settings, settings.credentials_for("reuters"))
     adapter.requires_login = False  # open() no debe forzar el login
     adapter.show_window = True
+    adapter.via_cdp = True
     adapter.open()
     return adapter
 

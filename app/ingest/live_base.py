@@ -21,11 +21,15 @@ Key facts verified against the live service (2026-07):
 
 from __future__ import annotations
 
+import logging
 import queue
 import re
+import socket
+import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from .base import BaseAdapter, DownloadedFiles, RawAsset
@@ -66,6 +70,18 @@ def en_hilo_sin_bucle(funcion, *args, timeout_s: float | None = None, **kwargs):
     if estado == "error":
         raise valor
     return valor
+
+log = logging.getLogger("live_base")
+
+#: Plazo para que el Chrome arrancado con subprocess abra su puerto CDP.
+ESPERA_CDP_S = 20
+#: Tiempo máximo de cada sondeo HTTP a /json/version.
+_CDP_HTTP_TIMEOUT_S = 1.0
+#: Pausa entre sondeos del puerto CDP.
+_CDP_SONDEO_S = 0.2
+#: Lo que se espera tras terminate() antes de matar a Chrome: holgado, para
+#: que vuelque las cookies de la sesión recién hecha al perfil.
+ESPERA_CIERRE_CDP_S = 15
 
 _BG_URL_RE = re.compile(r'url\(["\']?([^"\')]+)')
 
@@ -237,6 +253,37 @@ def _perfil_ocupado(exc: Exception) -> bool:
     )
 
 
+def _puerto_libre() -> int:
+    """Devuelve un puerto TCP libre en 127.0.0.1."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _espera_cdp(port: int, proceso) -> None:
+    """Espera a que el Chrome recién arrancado publique /json/version."""
+    url = f"http://127.0.0.1:{port}/json/version"
+    limite = time.monotonic() + ESPERA_CDP_S
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=_CDP_HTTP_TIMEOUT_S) as respuesta:
+                if respuesta.status == 200:
+                    return
+        except Exception:  # noqa: BLE001 - el puerto aún no está listo; se reintenta
+            pass
+        if proceso.poll() is not None:
+            raise LiveAdapterError(
+                f"Chrome se cerró al arrancar (código {proceso.returncode}) antes de "
+                f"abrir el puerto de depuración {port}; si no hay pantalla, revisa "
+                f"que DISPLAY apunte al Xvfb del login asistido"
+            )
+        if time.monotonic() >= limite:
+            raise LiveAdapterError(
+                f"Chrome no abrió el puerto de depuración {port} en {ESPERA_CDP_S:g} s"
+            )
+        time.sleep(_CDP_SONDEO_S)
+
+
 class LiveAdapterError(RuntimeError):
     #: ¿Puede un reintento arreglar este fallo? El filtro de reintentos del
     #: runner pregunta a la excepción antes que a su texto: casar cadenas es
@@ -275,11 +322,17 @@ class LiveAdapter(BaseAdapter):
     #: aparecer encima de lo que estés haciendo.
     show_window = False
 
+    #: Arranca Chrome tal cual (subprocess) y se conecta por CDP en vez de usar
+    #: launch_persistent_context. Lo pide el login asistido de Reuters: DataDome
+    #: bloquea en el login al Chrome lanzado por Playwright.
+    via_cdp: bool = False
+
     def __init__(self, settings, credentials):
         super().__init__(settings, credentials)
         self._pw = None
         self._context = None
         self._page = None
+        self._cdp_proc = None
         self._logged_in = False
 
     # -- lifecycle ---------------------------------------------------------
@@ -289,7 +342,36 @@ class LiveAdapter(BaseAdapter):
         pw_conf = self.settings.playwright
         profile_dir = perfil_del_navegador(self.settings, self.agency)
         profile_dir.mkdir(parents=True, exist_ok=True)
+        executable = pw_conf.executable_path
+        if not executable:
+            encontrado = system_browser()
+            executable = encontrado[1] if encontrado else None
 
+        try:
+            if self.via_cdp:
+                self._abrir_cdp(sync_playwright, pw_conf, profile_dir, executable)
+            else:
+                self._abrir_playwright(sync_playwright, pw_conf, profile_dir, executable)
+
+            if self.requires_login:
+                self._ensure_login()
+        except BaseException:
+            # Si open() fracasa a medias (el navegador no arranca, el login
+            # lanza), hay que recoger lo ya arrancado AQUÍ: quien nos llamó
+            # nunca tendrá el adaptador, así que nadie más puede cerrarlo. La
+            # fuga no era teórica: el sync de Playwright deja su bucle de
+            # asyncio CORRIENDO en el hilo (greenlets), y el reintento de la
+            # ingesta —mismo hilo— moría con «Sync API inside the asyncio
+            # loop», tapando el error de verdad con uno indescifrable. Además
+            # quedaban vivos el driver y el navegador.
+            try:
+                self.close()
+            except Exception:  # noqa: BLE001 - no puede tapar el error original
+                pass
+            raise
+
+    def _abrir_playwright(self, sync_playwright, pw_conf, profile_dir: Path, executable: str | None) -> None:
+        """Abre el contexto persistente con Playwright (comportamiento de siempre)."""
         # Huella: NADA de user-agent falso ni parches JS "stealth". DataDome
         # coteja UA vs navigator.platform vs client hints: un UA de Windows
         # sobre un Chromium Linux (o plugins inventados) delata más que el
@@ -323,35 +405,62 @@ class LiveAdapter(BaseAdapter):
             timezone_id="Europe/Madrid",
             viewport={"width": 1440, "height": 900},
         )
-        executable = pw_conf.executable_path
-        if not executable:
-            encontrado = system_browser()
-            executable = encontrado[1] if encontrado else None
         if executable:
             launch["executable_path"] = executable
 
         self._pw = sync_playwright().start()
-        try:
-            self._context = self._lanzar(launch, profile_dir, executable)
-            self._context.set_default_timeout(pw_conf.timeout_ms)
-            self._page = self._context.new_page()
+        self._context = self._lanzar(launch, profile_dir, executable)
+        self._context.set_default_timeout(pw_conf.timeout_ms)
+        self._page = self._context.new_page()
 
-            if self.requires_login:
-                self._ensure_login()
-        except BaseException:
-            # Si open() fracasa a medias (el navegador no arranca, el login
-            # lanza), hay que recoger lo ya arrancado AQUÍ: quien nos llamó
-            # nunca tendrá el adaptador, así que nadie más puede cerrarlo. La
-            # fuga no era teórica: el sync de Playwright deja su bucle de
-            # asyncio CORRIENDO en el hilo (greenlets), y el reintento de la
-            # ingesta —mismo hilo— moría con «Sync API inside the asyncio
-            # loop», tapando el error de verdad con uno indescifrable. Además
-            # quedaban vivos el driver y el navegador.
-            try:
-                self.close()
-            except Exception:  # noqa: BLE001 - no puede tapar el error original
-                pass
-            raise
+    def _abrir_cdp(self, sync_playwright, pw_conf, profile_dir: Path, executable: str | None) -> None:
+        """Arranca Chrome tal cual y se conecta a él por CDP.
+
+        DataDome sirvió en el login de Reuters el marco «Access is temporarily
+        restricted» al Chrome lanzado por Playwright (15-12-2026); el mismo
+        Chrome arrancado como subprocess y conectado por CDP pasó limpio. Sin
+        flags de automatización ni de GPU: solo los de un arranque normal con
+        perfil y depuración local.
+        """
+        if not executable:
+            raise LiveAdapterError(
+                "no se ha encontrado ningún navegador para el login asistido de Reuters; "
+                "instala Google Chrome (o Microsoft Edge) o configura playwright.executable_path"
+            )
+        locks = any(
+            (profile_dir / name).exists()
+            for name in ("SingletonLock", "SingletonSocket", "SingletonCookie")
+        )
+        _limpia_locks(profile_dir)
+        if locks:
+            matar_navegadores_del_perfil(profile_dir)
+
+        port = _puerto_libre()
+        orden = [
+            executable,
+            f"--user-data-dir={profile_dir}",
+            f"--remote-debugging-port={port}",
+            "--remote-debugging-address=127.0.0.1",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ]
+        if sys.platform.startswith("linux"):
+            orden.append("--no-sandbox")
+        orden += ["--lang=es-ES", "--window-size=1440,900", "about:blank"]
+
+        try:
+            proceso = subprocess.Popen(orden, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            raise LiveAdapterError(_launch_hint(exc, executable)) from exc
+        self._cdp_proc = proceso
+
+        _espera_cdp(port, proceso)
+        self._pw = sync_playwright().start()
+        browser = self._pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+        self._context = browser.contexts[0]
+        self._context.set_default_timeout(pw_conf.timeout_ms)
+        paginas = getattr(self._context, "pages", None) or []
+        self._page = paginas[0] if paginas else self._context.new_page()
 
     def _lanzar(self, launch: dict, profile_dir: Path, executable: str | None):
         """Abre el contexto persistente, reintentando ante una carrera de perfil.
@@ -380,14 +489,44 @@ class LiveAdapter(BaseAdapter):
                 time.sleep(2)
         raise LiveAdapterError(_launch_hint(ultimo, executable))  # inalcanzable
 
+    def _termina_cdp(self) -> None:
+        """Termina el Chrome arrancado por subprocess. Idempotente y sin lanzar."""
+        proceso = self._cdp_proc
+        self._cdp_proc = None
+        if proceso is None:
+            return
+        try:
+            if proceso.poll() is not None:
+                return
+            proceso.terminate()
+        except Exception as exc:  # noqa: BLE001 - el cierre no puede fallar
+            log.warning("no se pudo terminar el Chrome del perfil: %s", type(exc).__name__)
+            return
+        try:
+            proceso.wait(timeout=ESPERA_CIERRE_CDP_S)
+        except Exception:  # noqa: BLE001 - si no acaba a tiempo, se mata
+            try:
+                proceso.kill()
+            except Exception as exc:  # noqa: BLE001 - el cierre no puede fallar
+                log.warning("no se pudo matar el Chrome del perfil: %s", type(exc).__name__)
+
     def close(self) -> None:
         try:
             if self._context:
-                self._context.close()
+                try:
+                    self._context.close()
+                except Exception as exc:  # noqa: BLE001 - cerrar nunca lanza
+                    log.warning("no se pudo cerrar el contexto del navegador: %s", type(exc).__name__)
         finally:
-            if self._pw:
-                self._pw.stop()
-            self._pw = self._context = self._page = None
+            try:
+                if self._pw:
+                    try:
+                        self._pw.stop()
+                    except Exception as exc:  # noqa: BLE001 - cerrar nunca lanza
+                        log.warning("no se pudo parar Playwright: %s", type(exc).__name__)
+            finally:
+                self._pw = self._context = self._page = None
+                self._termina_cdp()
 
     # -- helpers -----------------------------------------------------------
     @property
