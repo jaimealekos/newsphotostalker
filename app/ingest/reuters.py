@@ -94,6 +94,10 @@ TEXTOS_BLOQUEO = ("restringido temporalmente", "temporarily restricted")
 # Caracteres como mucho del cuerpo de un marco para fiarse de su texto. La
 # página de bloqueo del 31-10-2026 tenía unos 400 (contados en la captura).
 MAX_TEXTO_BLOQUEO = 3000
+# Caracteres a partir de los cuales la página principal trae contenido propio
+# (un formulario, una rejilla) y no es el muro. La del muro solo envuelve el
+# marco de DataDome (casi vacía); el login de Reuters tenía 1221 el 15-12-2026.
+MIN_TEXTO_PAGINA_PROPIA = 200
 #: Plazo para leer el texto de un marco: el diagnóstico no debe colgar la búsqueda.
 ESPERA_TEXTO_MARCO_MS = 2000
 
@@ -186,16 +190,36 @@ class ReutersAdapter(LiveAdapter):
     def bloqueo_ip(self) -> bool:
         """True si la página actual es el bloqueo de IP de DataDome (no un captcha).
 
-        Mira todos los marcos: la URL ``captcha-delivery.com`` con ``t=bv`` o el
+        Huellas por marco: la URL ``captcha-delivery.com`` con ``t=bv`` o el
         texto «restringido temporalmente» / «temporarily restricted». Un marco
         que falla al leerse no cuenta como bloqueo; se pasa al siguiente.
+
+        Solo cuenta si la página PRINCIPAL es el muro: o ella misma lleva la
+        huella, o no trae contenido propio. El login de Reuters incrusta un marco
+        ``t=bv`` con ese texto encima de su formulario, servido con normalidad,
+        incluso desde una IP limpia que nunca había visitado Reuters (comprobado
+        el 15-12-2026 desde otra IP): eso es sesión caída con DataDome sobre el
+        formulario, no la IP del servidor bloqueada.
         """
         try:
             marcos = list(self.page.frames)
+            principal = self.page.main_frame
         except Exception as exc:  # noqa: BLE001 - sin marcos legibles no se inventa un bloqueo
             log.warning("Reuters: no se pudieron leer los marcos de la página: %s", exc)
             return False
-        return any(_marco_bloqueado(marco) for marco in marcos)
+        if _marco_bloqueado(principal):
+            log.warning("Reuters: bloqueo de IP en la página principal (%s)", _url_sin_query(self.page.url))
+            return True
+        if _tiene_contenido_propio(principal):
+            return False
+        for marco in marcos:
+            if marco is not principal and _marco_bloqueado(marco):
+                log.warning(
+                    "Reuters: bloqueo de IP en un marco (%s) de una página sin contenido propio (%s)",
+                    _url_sin_query(marco.url), _url_sin_query(self.page.url),
+                )
+                return True
+        return False
 
     def _looks_logged_in(self) -> bool:
         return "/login" not in self.page.url and "auth.thomsonreuters.com" not in self.page.url
@@ -503,6 +527,16 @@ def _marco_bloqueado(marco) -> bool:
     if len(texto) > MAX_TEXTO_BLOQUEO:
         return False
     return any(marca in texto for marca in TEXTOS_BLOQUEO)
+
+
+def _tiene_contenido_propio(marco) -> bool:
+    """¿La página principal trae texto suyo de sobra? Si no se puede leer, no."""
+    try:
+        texto = marco.inner_text("body", timeout=ESPERA_TEXTO_MARCO_MS) or ""
+    except Exception as exc:  # noqa: BLE001 - ilegible: se miran los demás marcos
+        log.warning("Reuters: no se pudo leer el texto de la página principal: %s", exc)
+        return False
+    return len(texto.strip()) >= MIN_TEXTO_PAGINA_PROPIA
 
 
 def _url_sin_query(url: str | None) -> str | None:

@@ -60,6 +60,7 @@ def _adaptador(tmp_path, marcos, *, horas=24):
     ad = ReutersAdapter.__new__(ReutersAdapter)
     ad._page = SimpleNamespace(
         frames=marcos,
+        main_frame=marcos[0] if marcos else None,
         url=URL_REUTERS,
         goto=lambda *a, **k: None,
         wait_for_timeout=lambda *a, **k: None,
@@ -142,6 +143,25 @@ def test_el_texto_en_una_pagina_larga_no_es_bloqueo(tmp_path):
     """Una página normal larga que menciona las palabras no pausa Reuters."""
     texto = "pie de foto " * 400 + "access temporarily restricted"
     assert _adaptador(tmp_path, [_Marco(texto=texto)]).bloqueo_ip() is False
+
+
+TEXTO_LOGIN = "Sign into Reuters Connect. Company email. Forgot password? " * 10
+TEXTO_MURO = "Access is temporarily restricted. We detected unusual activity (IP 1.2.3.4)"
+
+
+def test_un_marco_t_bv_sobre_el_login_servido_no_es_bloqueo(tmp_path):
+    """15-12-2026: el login de Reuters incrusta un marco t=bv con el texto del
+    muro sobre su formulario, también desde una IP limpia. No es la IP."""
+    marcos = [_Marco(texto=TEXTO_LOGIN), _Marco(URL_BV, texto=TEXTO_MURO)]
+    assert _adaptador(tmp_path, marcos).bloqueo_ip() is False
+
+
+def test_la_pagina_principal_con_el_texto_del_muro_es_bloqueo(tmp_path):
+    assert _adaptador(tmp_path, [_Marco(texto=TEXTO_MURO)]).bloqueo_ip() is True
+
+
+def test_la_pagina_principal_en_captcha_delivery_con_t_bv_es_bloqueo(tmp_path):
+    assert _adaptador(tmp_path, [_Marco(URL_BV, texto=TEXTO_LOGIN)]).bloqueo_ip() is True
 
 
 def test_un_marco_que_lanza_excepcion_no_cuenta_y_se_pasa_al_siguiente(tmp_path):

@@ -122,7 +122,8 @@ ventana de navegador. Al cerrarla, la sesión se comprueba y se guarda en
   usuario resuelve el CAPTCHA en noVNC; el programa teclea las credenciales.
 - Servidor sin pantalla: `sh deploy/docker/login_novnc.sh`, o exportar la
   sesión en otra máquina (`exportar sesión`) e importarla (`importar sesión`).
-- Bloqueo de IP por DataDome: Reuters sin tocar durante
+- Bloqueo de IP por DataDome (la página entera es el muro; un marco de
+  DataDome sobre el login es sesión caída, no bloqueo): Reuters sin tocar durante
   `reuters_bloqueo_pausa_horas` (24 por defecto). Un aviso. Reanudación
   automática.
 

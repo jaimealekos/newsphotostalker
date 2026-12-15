@@ -122,7 +122,8 @@ Searches run headless thereafter.
 - Server without display: `sh deploy/docker/login_novnc.sh`, or export the
   session on another machine (`exportar sesión`) and import it
   (`importar sesión`).
-- IP block by DataDome: Reuters untouched for `reuters_bloqueo_pausa_horas`
+- IP block by DataDome (whole page replaced; a DataDome frame over the login
+  form is a dropped session, not a block): Reuters untouched for `reuters_bloqueo_pausa_horas`
   (default 24). One alert. Automatic resumption.
 
 Browser: installed Chrome, Edge, Brave or Chromium. Bundled on macOS and Linux.

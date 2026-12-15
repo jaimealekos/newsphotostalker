@@ -47,7 +47,7 @@ reuters_autologin: false
 reuters_autologin_pausa_horas: 24
 
 # Bloqueo de IP: si DataDome muestra «El acceso está restringido temporalmente»
-# (no es un captcha: nadie puede pasarlo), la app no toca Reuters durante estas
+# en lugar de la página (no en un marco sobre el login; no es un captcha: nadie puede pasarlo), la app no toca Reuters durante estas
 # horas (entero >= 1), avisa una sola vez y el keep-alive vuelve a mirar solo al
 # acabar. Cada visita durante el bloqueo puede alargarlo.
 reuters_bloqueo_pausa_horas: 24

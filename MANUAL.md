@@ -282,8 +282,10 @@ servidor, `importar sesión`. Fichero portable entre Windows, macOS y Linux.
 ### Bloqueo de IP
 
 DataDome puede bloquear la IP del servidor: «El acceso está restringido
-temporalmente». No es CAPTCHA; no se puede pasar. Al detectarlo (keep-alive,
-búsqueda o login asistido):
+temporalmente». No es CAPTCHA; no se puede pasar. Solo cuenta si la página
+entera es el muro; un marco de DataDome con ese texto sobre una página que
+Reuters sí sirve (el formulario de login) es sesión caída, no bloqueo de IP.
+Al detectarlo (keep-alive, búsqueda o login asistido):
 
 - Reuters sin tocar durante `reuters_bloqueo_pausa_horas` (entero ≥ 1; 24).
 - Un aviso: «Reuters ha bloqueado la IP del servidor».
