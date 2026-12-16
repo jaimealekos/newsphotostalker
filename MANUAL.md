@@ -1,6 +1,6 @@
 # newsphotostalker — Manual
 
-Versión 1.3.0. Resumen en [README](README.es.md).
+Versión 1.4.0. Resumen en [README](README.es.md).
 
 ## Índice
 

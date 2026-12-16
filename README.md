@@ -3,7 +3,7 @@
 # newsphotostalker
 
 Monitor for press agency photographers. AP, Reuters, AFP, Getty.
-Version 1.3.0. MIT licence. Windows, macOS, Linux.
+Version 1.4.0. MIT licence. Windows, macOS, Linux.
 
 [Releases](../../releases) · [Manual (Spanish)](MANUAL.md)
 

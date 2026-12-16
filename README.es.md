@@ -3,7 +3,7 @@
 # newsphotostalker
 
 Vigilancia de fotógrafos de agencia. AP, Reuters, AFP, Getty.
-Versión 1.3.0. Licencia MIT. Windows, macOS, Linux.
+Versión 1.4.0. Licencia MIT. Windows, macOS, Linux.
 
 [Descargas](../../releases) · [Manual](MANUAL.md)
 

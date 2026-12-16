@@ -1,4 +1,4 @@
-# Túnel SOCKS de salida por ruavillalobos (otra IP y otro proveedor) para comprobaciones cruzadas (no para el trabajo de la app).
+# Túnel SOCKS de salida por otra máquina (otra IP y otro proveedor) para comprobaciones cruzadas (no para el trabajo de la app).
 FROM alpine:3.22
 RUN apk add --no-cache openssh-client
 COPY entrypoint.sh /entrypoint.sh
